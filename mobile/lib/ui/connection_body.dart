@@ -145,6 +145,9 @@ class ConnectionBody extends StatelessWidget {
               child: TextField(
                 controller: ipController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                // The keyboard may cover the button below.
+                textInputAction: TextInputAction.go,
+                onSubmitted: (_) => onConnectManual(),
                 decoration: InputDecoration(
                   border: const OutlineInputBorder(),
                   labelText: Strings.tr('computer_ip'),
@@ -158,6 +161,8 @@ class ConnectionBody extends StatelessWidget {
               child: TextField(
                 controller: portController,
                 keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.go,
+                onSubmitted: (_) => onConnectManual(),
                 decoration: InputDecoration(
                   border: const OutlineInputBorder(),
                   labelText: Strings.tr('port'),

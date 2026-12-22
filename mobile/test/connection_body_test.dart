@@ -77,6 +77,17 @@ void main() {
     expect(events, <String>['OpenMic on studio']);
   });
 
+  testWidgets('the keyboard can connect to a typed address', (WidgetTester tester) async {
+    final List<String> events = await show(tester, ConnectionStatus.disconnected);
+    await tester.tap(find.text(Strings.tr('or_manual')));
+    await tester.pumpAndSettle();
+    for (final Finder field in <Finder>[find.byType(TextField).first, find.byType(TextField).last]) {
+      await tester.tap(field);
+      await tester.testTextInput.receiveAction(TextInputAction.go);
+    }
+    expect(events, <String>['manual', 'manual']);
+  });
+
   testWidgets('an error says why and still offers to connect', (WidgetTester tester) async {
     await show(tester, ConnectionStatus.error, error: 'no reply');
     expect(find.text('no reply'), findsOneWidget);

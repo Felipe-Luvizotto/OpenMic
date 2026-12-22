@@ -137,12 +137,13 @@ class Phone:
         self._tap(self.wait_text(pattern))
         pump(1)
 
-    def type_into(self, index: int, value: str) -> None:
+    def submit(self, index: int, value: str) -> None:
+        """Type into a field and press the keyboard's action key."""
         fields = [n for n in self._nodes() if n.get("class") == "android.widget.EditText"]
         self._tap(fields[index])
         pump(1)
         adb("shell", "input", "text", value)
-        adb("shell", "input", "keyevent", "111")  # close the keyboard
+        adb("shell", "input", "keyevent", "KEYCODE_ENTER")
         pump(1)
 
 
@@ -253,8 +254,7 @@ def main() -> None:
         window._mic_button.click()
         assert window._error == "", window._error
         phone.tap("Type the address instead")
-        phone.type_into(0, "10.0.2.2")  # the host, seen from the emulator
-        phone.tap("^Connect$")
+        phone.submit(0, "10.0.2.2")  # the host, seen from the emulator
         phone.wait_text("Confirm the PIN")
         pump(1)
         assert any(window._pin in text for text in phone.texts()), "the PINs differ"
