@@ -133,6 +133,7 @@ echo
 if [ "$OS" = Darwin ]; then
     echo "Done. Open OpenMic from the Applications folder in your home, or run: openmic"
     echo "macOS also needs a virtual audio cable, once: brew install blackhole-2ch"
+    echo "Restart the Mac after installing it."
 else
     echo "Done. Open OpenMic from the app menu, or run: openmic"
 fi

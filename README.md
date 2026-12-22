@@ -34,7 +34,7 @@ brew install git python opus blackhole-2ch
 curl -fsSL https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.sh | bash
 ```
 
-Open OpenMic from the Applications folder in your home, allow it to use the local network, and choose **BlackHole 2ch** as the microphone in your call app.
+Restart the Mac once, so it notices the new audio device. Then open OpenMic from the Applications folder in your home, allow it to use the local network, and choose **BlackHole 2ch** as the microphone in your call app.
 
 ## Installing on Linux
 
@@ -183,7 +183,7 @@ brew install git python opus blackhole-2ch
 curl -fsSL https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.sh | bash
 ```
 
-Abra o OpenMic pela pasta Aplicativos do seu usuário, permita o uso da rede local e escolha **BlackHole 2ch** como microfone no app da chamada.
+Reinicie o Mac uma vez, para ele reconhecer o novo dispositivo de áudio. Depois abra o OpenMic pela pasta Aplicativos do seu usuário, permita o uso da rede local e escolha **BlackHole 2ch** como microfone no app da chamada.
 
 ## Instalando no Linux
 

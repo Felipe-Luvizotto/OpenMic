@@ -3,6 +3,7 @@
 Uses pyopus (python-opus) which wraps libopus. Falls back gracefully if unavailable.
 """
 
+import ctypes
 import logging
 from typing import Optional
 
@@ -19,6 +20,13 @@ try:
     with library_fallback("opus"):
         import opuslib
         import opuslib.api.decoder
+        import opuslib.api.encoder
+    # opus_encoder_ctl is variadic. Apple's ARM chips pass variadic arguments
+    # differently, which ctypes only does once told which ones are fixed.
+    opuslib.api.encoder.libopus_ctl.argtypes = (
+        opuslib.api.encoder.EncoderPointer,
+        ctypes.c_int,
+    )
     _OPUS_AVAILABLE = True
 except Exception as exc:  # noqa: BLE001 - see comment above
     _OPUS_AVAILABLE = False

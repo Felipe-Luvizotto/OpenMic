@@ -67,7 +67,11 @@ jobs:
 
       - name: Install the virtual cable (macOS)
         if: runner.os == 'macOS'
-        run: brew install opus blackhole-2ch
+        # The audio service only looks for drivers when it starts. Users restart
+        # the computer; here restarting the service does.
+        run: |
+          brew install opus blackhole-2ch
+          sudo killall coreaudiod
 
       - name: Install the virtual cable (Windows)
         if: runner.os == 'Windows'
