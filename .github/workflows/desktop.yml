@@ -1,0 +1,165 @@
+name: Desktop app
+
+# Builds and tests the desktop app on the three systems. Once a change is on
+# main, the result is published by itself, always at the same address:
+#   releases/download/desktop-latest/...
+# Installed copies compare their build number with builds.txt there.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "desktop-rs/**"
+      - "desktop/openmic/switch.py"
+      - "install.*"
+      - ".github/workflows/desktop.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Ubuntu on offer: programs built on it also open on
+          # newer systems, not the other way around.
+          - { os: ubuntu-22.04, name: openmic-linux-x86_64 }
+          - { os: ubuntu-22.04-arm, name: openmic-linux-aarch64 }
+          - { os: windows-latest, name: openmic-windows-x86_64 }
+          - { os: macos-15, name: openmic-macos-aarch64 }
+          - { os: macos-15-intel, name: openmic-macos-x86_64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop-rs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The build number is the number of commits, which only ever grows.
+          fetch-depth: 0
+
+      - run: echo "OPENMIC_BUILD=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop-rs/target
+          key: desktop-${{ matrix.os }}-${{ hashFiles('desktop-rs/Cargo.lock') }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -q -y libfontconfig-dev libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 pulseaudio-utils xvfb
+
+      - name: Install the virtual cable (macOS)
+        if: runner.os == 'macOS'
+        # The audio service only looks for drivers when it starts. Users restart
+        # the computer; here restarting the service does.
+        run: |
+          brew install blackhole-2ch
+          sudo killall coreaudiod
+
+      - name: Install the virtual cable (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        # Trusting the publisher first is what lets the driver install without
+        # the confirmation dialog nobody could click here.
+        run: |
+          Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip -OutFile cable.zip
+          Expand-Archive cable.zip cable
+          $publisher = (Get-AuthenticodeSignature (Get-ChildItem cable -Filter *.cat | Select-Object -First 1).FullName).SignerCertificate
+          $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
+          $store.Open('ReadWrite'); $store.Add($publisher); $store.Close()
+          Start-Process cable/VBCABLE_Setup_x64.exe -ArgumentList '-i', '-h' -Wait
+          Start-Service audiosrv
+          # The test records from the cable, which Windows treats as a
+          # microphone: allow it, as a user would under Settings > Privacy.
+          foreach ($root in 'HKLM:', 'HKCU:') {
+            $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+            foreach ($path in $key, "$key\NonPackaged") {
+              New-Item $path -Force | Out-Null
+              Set-ItemProperty $path -Name Value -Value Allow
+            }
+          }
+
+      - run: cargo build --release
+
+      - run: cargo clippy --release --all-targets -- -D warnings
+
+      - run: cargo test --release
+        env:
+          OPENMIC_TEST_CABLE: "1"
+
+      - run: packaging/package.sh target/release/openmic${{ runner.os == 'Windows' && '.exe' || '' }} ${{ matrix.name }} ../out
+
+      - name: Open the packaged app
+        run: |
+          mkdir ../app && tar -xzf ../out/${{ matrix.name }}.tar.gz -C ../app && ls -l ../app
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a python3 packaging/smoke.py ../app/openmic
+          else
+            python3 packaging/smoke.py ../app/openmic
+          fi
+
+      - name: Switch from the Python app, then uninstall
+        run: |
+          mkdir ../site && cp ../out/*.tar.gz ../site/
+          if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
+          $run python3 packaging/check_switch.py ../site
+
+      - name: Make the Linux packages and open them
+        if: matrix.name == 'openmic-linux-x86_64'
+        run: |
+          packaging/linux_packages.sh ../out/${{ matrix.name }}.tar.gz ../packages
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a python3 packaging/smoke.py ../packages/OpenMic-x86_64.AppImage
+          sudo apt-get install -q -y "$(realpath ../packages)"/*.deb
+          xvfb-run -a python3 packaging/smoke.py /usr/bin/openmic
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: out/${{ matrix.name }}.tar.gz
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: app
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # A prerelease, so that "latest release" keeps meaning a tagged one.
+        # builds.txt goes last: it is what makes installed copies update.
+        run: |
+          (git rev-list --count HEAD; cd out && sha256sum -- *.tar.gz) > builds.txt
+          cat builds.txt
+          gh release view desktop-latest >/dev/null 2>&1 ||
+            gh release create desktop-latest --prerelease --target "$GITHUB_SHA" \
+              --title "Desktop (latest)" \
+              --notes "Built automatically from the latest change to the desktop app."
+          gh release upload desktop-latest out/*.tar.gz --clobber
+          gh release upload desktop-latest builds.txt --clobber

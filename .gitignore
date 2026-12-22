@@ -4,12 +4,6 @@ __pycache__/
 .coverage
 htmlcov/
 
-# PyInstaller/AppImage build output — build with packaging/build_appimage.sh
-desktop/build/
-desktop/dist/
-desktop/AppDir/
-desktop/squashfs-root/
-desktop/OpenMic.spec
 desktop/build-tools/
 
 # Android release signing — never commit these

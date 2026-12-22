@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from openmic import __version__, audio_system, desktop_entry, theme, updater
+from openmic import __version__, audio_system, desktop_entry, switch, theme, updater
 from openmic.audio_system import CableMissingError, VirtualMicError
 from openmic.backdrop import load_backdrop
 from openmic.discovery import ServiceAdvertiser
@@ -834,6 +834,7 @@ def main() -> None:
 
         # Otherwise the taskbar shows this as Python, with Python's icon.
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("OpenMic")
+    switch.switch()
     app = QApplication(sys.argv)
     app.setStyle("Fusion")  # the stylesheet needs a base that honours it fully
     app.setWindowIcon(QIcon(str(desktop_entry.ICON_PATH)))

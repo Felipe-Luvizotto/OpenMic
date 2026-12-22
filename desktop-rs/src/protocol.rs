@@ -1,0 +1,129 @@
+//! Wire format shared with the phone app. See docs/protocol.md.
+
+pub const HELLO: u8 = 0x01;
+pub const AUDIO: u8 = 0x02;
+pub const BYE: u8 = 0x03;
+pub const PAIR_CHAL: u8 = 0x04;
+pub const PAIR_RESP: u8 = 0x05;
+pub const PAIR_ACK: u8 = 0x06;
+pub const AUDIO_OPUS: u8 = 0x07;
+pub const KEEPALIVE: u8 = 0x08;
+
+/// Another phone took over, so connecting again would only steal it back.
+pub const BYE_REPLACED: u8 = 0x01;
+pub const VERSION: u8 = 0x01;
+
+pub const SAMPLE_RATE: u32 = 48_000;
+pub const FRAME_MS: u32 = 20;
+pub const FRAME: usize = (SAMPLE_RATE * FRAME_MS / 1000) as usize;
+
+pub type Id = [u8; 16];
+
+#[derive(Debug, PartialEq)]
+pub enum Packet<'a> {
+    Hello { credentials: Option<(Id, Id)>, name: String },
+    Pcm { sequence: u32, data: &'a [u8] },
+    Opus { sequence: u32, data: &'a [u8] },
+    Bye,
+    PairResponse(&'a [u8]),
+}
+
+/// `None` for anything malformed or not meant for the desktop.
+pub fn parse(packet: &[u8]) -> Option<Packet<'_>> {
+    let (&kind, rest) = packet.split_first()?;
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    match kind {
+        HELLO => {
+            if rest.len() < 2 {
+                return None;
+            }
+            if rest[0] != VERSION {
+                return Some(Packet::Hello { credentials: None, name: text(rest) });
+            }
+            let rest = &rest[1..];
+            if rest.len() < 32 {
+                return Some(Packet::Hello { credentials: None, name: text(rest) });
+            }
+            let id = rest[..16].try_into().ok()?;
+            let token = rest[16..32].try_into().ok()?;
+            Some(Packet::Hello { credentials: Some((id, token)), name: text(&rest[32..]) })
+        }
+        AUDIO | AUDIO_OPUS => {
+            let sequence = u32::from_be_bytes(rest.get(..4)?.try_into().ok()?);
+            let data = &rest[4..];
+            Some(if kind == AUDIO {
+                Packet::Pcm { sequence, data }
+            } else {
+                Packet::Opus { sequence, data }
+            })
+        }
+        BYE => Some(Packet::Bye),
+        PAIR_RESP => Some(Packet::PairResponse(rest)),
+        _ => None,
+    }
+}
+
+pub fn hello(name: &str) -> Vec<u8> {
+    [&[HELLO, VERSION], name.as_bytes()].concat()
+}
+
+pub fn pair_challenge(pin: &str) -> Vec<u8> {
+    [&[PAIR_CHAL], pin.as_bytes()].concat()
+}
+
+pub fn pair_ack(id: &Id, token: &Id) -> Vec<u8> {
+    [&[PAIR_ACK], &id[..], &token[..]].concat()
+}
+
+pub fn random_id() -> Id {
+    let mut id = [0; 16];
+    getrandom::fill(&mut id).expect("the system has no random numbers");
+    id
+}
+
+pub fn random_pin() -> String {
+    let mut pin = String::new();
+    while pin.len() < 6 {
+        // 250 is the largest multiple of 10 that fits: above it, some digits
+        // would come up more often than others.
+        pin.extend(random_id().iter().filter(|b| **b < 250).map(|b| char::from(b'0' + b % 10)));
+    }
+    pin.truncate(6);
+    pin
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hello_with_and_without_credentials() {
+        assert_eq!(parse(b"\x01\x01Pixel"), Some(Packet::Hello { credentials: None, name: "Pixel".into() }));
+        let packet = [&[HELLO, VERSION], &[7; 16][..], &[9; 16][..], b"Pixel"].concat();
+        assert_eq!(
+            parse(&packet),
+            Some(Packet::Hello { credentials: Some(([7; 16], [9; 16])), name: "Pixel".into() })
+        );
+    }
+
+    #[test]
+    fn audio_carries_a_sequence_number() {
+        assert_eq!(parse(&[AUDIO_OPUS, 0, 0, 1, 2, 5]), Some(Packet::Opus { sequence: 258, data: &[5] }));
+        assert_eq!(parse(&[AUDIO, 0, 0, 1]), None);
+    }
+
+    #[test]
+    fn garbage_is_ignored() {
+        for packet in [&[][..], &[HELLO], &[HELLO, 1], &[99, 1, 2], &[AUDIO], &[PAIR_CHAL, 1]] {
+            assert_eq!(parse(packet), None);
+        }
+    }
+
+    #[test]
+    fn pins_have_six_digits() {
+        for _ in 0..100 {
+            let pin = random_pin();
+            assert!(pin.len() == 6 && pin.bytes().all(|b| b.is_ascii_digit()), "{pin}");
+        }
+    }
+}

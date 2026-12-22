@@ -1,0 +1,544 @@
+export struct Phone { id: string, name: string }
+
+export global Lang { in property <bool> pt; }
+
+// Black, white and red, after the artwork.
+global Theme {
+    out property <color> window: #121013;
+    out property <color> card: #121013db;
+    out property <color> border: #3a3035;
+    out property <color> text: #f6f2f3;
+    out property <color> muted: #b3a7aa;
+    out property <color> accent: #f0182d;
+    out property <color> error: #ff8a80;
+}
+
+component Label inherits Text {
+    color: Theme.text;
+    font-size: 14px;
+    vertical-alignment: center;
+}
+
+component Heading inherits Label { font-weight: 600; }
+
+component Note inherits Label {
+    color: Theme.muted;
+    wrap: word-wrap;
+}
+
+component Card inherits Rectangle {
+    background: Theme.card;
+    border-color: Theme.border;
+    border-width: 1px;
+    border-radius: 12px;
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 10px;
+        @children
+    }
+}
+
+component PushButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 36px;
+    min-width: label.preferred-width + 28px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.enabled && (touch.has-hover || focus.has-focus) ? Theme.accent : Theme.border;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    label := Label {
+        text: root.text;
+        horizontal-alignment: center;
+        color: root.enabled ? Theme.text : Theme.muted;
+        width: 100%;
+        height: 100%;
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component MicButton inherits Rectangle {
+    in property <bool> on;
+    callback clicked;
+    width: 104px;
+    height: 104px;
+    accessible-role: button;
+    accessible-label: Lang.pt ? "Ligar ou desligar o microfone" : "Turn the microphone on or off";
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    if focus.has-focus: Rectangle {
+        width: 100px;
+        height: 100px;
+        border-radius: 50px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+    Rectangle {
+        width: 90px;
+        height: 90px;
+        border-radius: 45px;
+        background: root.on ? (touch.pressed ? Theme.accent.darker(12%) : Theme.accent) : Theme.window;
+        border-width: 2px;
+        border-color: root.on || touch.has-hover ? Theme.accent : Theme.border;
+        Image {
+            source: @image-url("../assets/mic.svg");
+            width: 48px;
+            height: 56px;
+            y: 19px;
+            colorize: root.on ? white : Theme.muted;
+        }
+    }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Toggle inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    callback toggled(bool);
+    height: 28px;
+    accessible-role: switch;
+    accessible-label: root.text;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.toggled(!root.checked); }
+    Label { x: 0; width: parent.width - 50px; height: 100%; text: root.text; overflow: elide; }
+    Rectangle {
+        x: parent.width - self.width;
+        width: 40px;
+        height: 24px;
+        border-radius: 12px;
+        background: root.checked ? Theme.accent : Theme.window;
+        border-width: 1.5px;
+        border-color: focus.has-focus ? Theme.text : (root.checked || touch.has-hover ? Theme.accent : Theme.muted);
+        Rectangle {
+            x: root.checked ? 21px : 5px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: root.checked ? white : Theme.muted;
+        }
+    }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) { root.toggled(!root.checked); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.checked); }
+    }
+}
+
+component VolumeSlider inherits Rectangle {
+    in property <int> value;
+    in property <int> maximum: 500;
+    callback changed(int);
+    height: 20px;
+    property <length> travel: self.width - 16px;
+    property <length> knob: root.travel * root.value / root.maximum;
+    function set(value: float) { root.changed(round(clamp(value, 0, root.maximum))); }
+    accessible-role: slider;
+    accessible-label: "Volume";
+    accessible-value: root.value;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: 5;
+    accessible-action-set-value(value) => { root.set(value.to-float()); }
+    accessible-action-increment => { root.set(root.value + 5); }
+    accessible-action-decrement => { root.set(root.value - 5); }
+    Rectangle { width: 100%; height: 4px; border-radius: 2px; background: Theme.border; }
+    Rectangle { x: 0; width: root.knob + 8px; height: 4px; border-radius: 2px; background: Theme.accent; }
+    Rectangle {
+        x: root.knob;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.accent;
+        border-width: focus.has-focus ? 2px : 0px;
+        border-color: Theme.text;
+    }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow || event.text == Key.DownArrow) { root.set(root.value - 5); return accept; }
+            if (event.text == Key.RightArrow || event.text == Key.UpArrow) { root.set(root.value + 5); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        function follow() { root.set((self.mouse-x - 8px) / root.travel * root.maximum); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) { self.follow(); }
+        }
+        moved => { self.follow(); }
+    }
+}
+
+component Meter inherits Rectangle {
+    in property <[float]> levels;
+    height: 44px;
+    property <length> step: self.width / 48;
+    for level[i] in root.levels: Rectangle {
+        x: i * root.step;
+        width: max(2px, root.step * 0.55);
+        height: max(self.width, sqrt(level) * root.height);
+        border-radius: self.width / 2;
+        background: level >= 0.98 ? Theme.error : (level > 0.01 ? Theme.accent : Theme.border);
+    }
+}
+
+component Overlay inherits Rectangle {
+    callback dismissed;
+    background: #000000b0;
+    TouchArea { clicked => { root.dismissed(); } }
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.dismissed(); return accept; }
+            reject
+        }
+    }
+    Rectangle {
+        width: min(root.width - 24px, 428px);
+        height: min(root.height - 24px, inside.preferred-height);
+        background: Theme.window;
+        border-width: 1px;
+        border-color: Theme.border;
+        border-radius: 12px;
+        clip: true;
+        TouchArea { } // clicks in here don't dismiss
+        Flickable {
+            content-height: inside.preferred-height;
+            inside := VerticalLayout {
+                width: parent.width;
+                padding: 24px;
+                spacing: 14px;
+                @children
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    in property <image> backdrop;
+    in property <bool> on;
+    in property <bool> connected;
+    in property <string> status;
+    in property <string> hint;
+    in property <string> pin;
+    in property <string> error;
+    in property <bool> need-cable;
+    in property <[float]> levels;
+    in property <string> quality;
+    in property <int> volume: 100;
+    in property <bool> denoise: true;
+    in property <bool> voice-only: true;
+    in property <bool> testing;
+    in property <bool> autostart;
+    in property <int> port: 45820;
+    in property <string> addresses;
+    in property <string> log;
+    in property <string> version;
+    in property <string> update-label;
+    in property <bool> update-enabled: true;
+    in property <bool> can-update;
+    in property <[Phone]> phones;
+    in-out property <bool> details;
+    in-out property <bool> showing-phone-app;
+    property <bool> confirming;
+
+    callback toggle-mic;
+    callback get-cable;
+    callback toggle-test;
+    callback volume-changed(int);
+    callback denoise-toggled(bool);
+    callback voice-only-toggled(bool);
+    callback autostart-toggled(bool);
+    callback port-edited(string) -> bool;
+    callback unpair(string);
+    callback unpair-all;
+    callback update;
+    callback resized;
+
+    title: "OpenMic";
+    icon: @image-url("../assets/icon.png");
+    background: Theme.window;
+    min-width: 380px;
+    min-height: 300px;
+    preferred-width: 420px;
+    preferred-height: 540px;
+    changed width => { root.resized(); }
+    changed height => { root.resized(); }
+
+    Image { x: 0; y: 0; width: 100%; height: 100%; source: root.backdrop; }
+
+    scroll := Flickable {
+        // With room to spare, leave the character uncovered.
+        property <length> room: root.width >= 1020px ? root.width / 2 : root.width;
+        content-height: max(self.height, column.preferred-height + 32px);
+        content-width: self.width;
+        column := VerticalLayout {
+            width: min(460px, scroll.room - 32px);
+            x: (scroll.room - self.width) / 2;
+            y: (scroll.content-height - self.preferred-height) / 2;
+            height: self.preferred-height;
+            spacing: 12px;
+
+            Card {
+                HorizontalLayout {
+                    alignment: center;
+                    MicButton { on: root.on; clicked => { root.toggle-mic(); } }
+                }
+                Heading { text: root.status; font-size: 20px; horizontal-alignment: center; wrap: word-wrap; }
+                if root.pin != "": Heading {
+                    text: root.pin;
+                    font-size: 40px;
+                    color: Theme.accent;
+                    horizontal-alignment: center;
+                }
+                if root.hint != "": Note { text: root.hint; horizontal-alignment: center; }
+                if root.error != "": Note { text: root.error; color: Theme.error; horizontal-alignment: center; }
+                if root.need-cable: PushButton {
+                    text: Lang.pt ? "Baixar o cabo de áudio" : "Get the audio cable";
+                    clicked => { root.get-cable(); }
+                }
+                if root.connected: Meter { levels: root.levels; }
+                if root.connected: Note { text: root.quality; horizontal-alignment: center; }
+                if root.connected: HorizontalLayout {
+                    alignment: center;
+                    PushButton {
+                        text: root.testing
+                            ? (Lang.pt ? "Parar teste" : "Stop testing")
+                            : (Lang.pt ? "Testar microfone" : "Test microphone");
+                        clicked => { root.toggle-test(); }
+                    }
+                }
+                if root.testing: Note {
+                    horizontal-alignment: center;
+                    text: Lang.pt
+                        ? "Fale no celular para se ouvir. Use fone, para não dar eco."
+                        : "Talk to the phone to hear yourself. Use headphones, so it doesn't echo.";
+                }
+            }
+
+            Card {
+                HorizontalLayout {
+                    Heading { text: "Volume"; }
+                    Label { text: root.volume + "%"; horizontal-alignment: right; }
+                }
+                VolumeSlider { value: root.volume; changed(value) => { root.volume-changed(value); } }
+                Toggle {
+                    text: Lang.pt ? "Redução de ruído de fundo" : "Background noise reduction";
+                    checked: root.denoise;
+                    toggled(on) => { root.denoise-toggled(on); }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: space-between;
+                PushButton {
+                    background: Theme.card;
+                    border-radius: 12px;
+                    text: (root.details ? "▾  " : "▸  ") + (Lang.pt ? "Ajustes e detalhes" : "Settings and details");
+                    clicked => { root.details = !root.details; }
+                }
+                PushButton {
+                    background: Theme.card;
+                    border-radius: 12px;
+                    text: Lang.pt ? "Baixar no celular" : "Get the phone app";
+                    clicked => { root.showing-phone-app = true; }
+                }
+            }
+
+            if root.details: Card {
+                Heading { text: Lang.pt ? "Dispositivos emparelhados" : "Paired devices"; }
+                if root.phones.length == 0: Note {
+                    text: Lang.pt ? "Nenhum celular emparelhado" : "No phone paired yet";
+                }
+                for phone in root.phones: HorizontalLayout {
+                    spacing: 10px;
+                    Label { text: phone.name; overflow: elide; horizontal-stretch: 1; }
+                    PushButton {
+                        text: Lang.pt ? "Remover" : "Remove";
+                        clicked => { root.unpair(phone.id); }
+                    }
+                }
+                if root.phones.length > 1: PushButton {
+                    text: Lang.pt ? "Remover todos" : "Remove all";
+                    clicked => { root.confirming = true; }
+                }
+            }
+
+            if root.details: Card {
+                Toggle {
+                    text: Lang.pt ? "Redução forte (só a voz)" : "Strong noise reduction (voice only)";
+                    checked: root.voice-only;
+                    toggled(on) => { root.voice-only-toggled(on); }
+                }
+                Note {
+                    font-size: 12px;
+                    text: Lang.pt
+                        ? "Também tira teclado e barulhos repentinos. Desligue para música, ou se a voz cortar com o celular longe."
+                        : "Also removes typing and sudden noises. Turn it off for music, or if your voice gets cut off from far away.";
+                }
+                Toggle {
+                    text: Lang.pt ? "Iniciar com o sistema" : "Start with the system";
+                    checked: root.autostart;
+                    toggled(on) => { root.autostart-toggled(on); }
+                }
+                HorizontalLayout {
+                    Label {
+                        text: Lang.pt ? "Porta (desligue o microfone para mudar)" : "Port (turn the microphone off to change it)";
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                    Rectangle {
+                        width: 66px;
+                        height: 32px;
+                        background: Theme.window;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: port-input.has-focus ? Theme.accent : Theme.border;
+                        port-input := TextInput {
+                            width: 100%;
+                            height: 100%;
+                            text: root.port;
+                            enabled: !root.on;
+                            input-type: number;
+                            color: root.on ? Theme.muted : Theme.text;
+                            font-size: 14px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            accessible-role: text-input;
+                            accessible-label: Lang.pt ? "Porta" : "Port";
+                            function apply() { if (!root.port-edited(self.text)) { self.text = root.port; } }
+                            accepted => { self.apply(); }
+                            changed has-focus => { if (!self.has-focus) { self.apply(); } }
+                        }
+                    }
+                }
+                Heading { text: Lang.pt ? "Endereços deste computador" : "Addresses of this computer"; }
+                Note { text: root.addresses; }
+                if root.log != "": Rectangle {
+                    background: Theme.window;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    VerticalLayout {
+                        padding: 8px;
+                        Note { text: root.log; font-size: 12px; }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: space-between;
+                    Note { text: "OpenMic " + root.version; }
+                    if root.can-update: PushButton {
+                        text: root.update-label;
+                        enabled: root.update-enabled;
+                        clicked => { root.update(); }
+                    }
+                }
+            }
+        }
+    }
+
+    if scroll.content-height > scroll.height + 1px: Rectangle {
+        x: parent.width - 8px;
+        y: -scroll.content-y / scroll.content-height * parent.height;
+        width: 5px;
+        height: max(32px, parent.height * scroll.height / scroll.content-height);
+        border-radius: 2.5px;
+        background: Theme.border;
+    }
+
+    if root.showing-phone-app: Overlay {
+        dismissed => { root.showing-phone-app = false; }
+        Heading {
+            text: Lang.pt ? "Aponte a câmera do celular para cá" : "Point the phone's camera here";
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: @image-url("../assets/phone-app-qr.png");
+                width: 282px;
+                height: 282px;
+                image-rendering: pixelated;
+                accessible-role: image;
+                accessible-label: "QR code: OpenMic.apk";
+            }
+        }
+        for step in Lang.pt ? [
+            "1. Abra o link que a câmera mostrar e baixe o arquivo.",
+            "2. Abra o arquivo. Se o celular pedir, permita instalar apps desta fonte.",
+            "3. Se o Play Protect avisar que não conhece o app, abra os detalhes e escolha instalar assim mesmo. Não precisa desativar nada.",
+            "4. Abra o OpenMic no celular, escolha este computador e confirme o PIN.",
+        ] : [
+            "1. Open the link the camera shows and download the file.",
+            "2. Open the file. If the phone asks, allow installing apps from this source.",
+            "3. If Play Protect says it doesn't know the app, open the details and choose to install anyway. There is no need to turn it off.",
+            "4. Open OpenMic on the phone, pick this computer and confirm the PIN.",
+        ]: Label { text: step; wrap: word-wrap; }
+        Note {
+            text: Lang.pt ? "Só para Android, no mesmo WiFi deste computador." : "Android only, on the same WiFi as this computer.";
+        }
+        PushButton { text: Lang.pt ? "Fechar" : "Close"; clicked => { root.showing-phone-app = false; } }
+    }
+
+    if root.confirming: Overlay {
+        dismissed => { root.confirming = false; }
+        Label {
+            text: Lang.pt ? "Remover todos os dispositivos emparelhados?" : "Remove every paired device?";
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            PushButton { text: Lang.pt ? "Cancelar" : "Cancel"; clicked => { root.confirming = false; } }
+            PushButton {
+                text: Lang.pt ? "Remover todos" : "Remove all";
+                clicked => { root.confirming = false; root.unpair-all(); }
+            }
+        }
+    }
+}
+
+export component Tray inherits SystemTrayIcon {
+    in property <bool> pt;
+    callback open;
+    callback quit;
+    icon: @image-url("../assets/icon.png");
+    title: "OpenMic";
+    tooltip: "OpenMic";
+    clicked => { root.open(); }
+    Menu {
+        MenuItem { title: root.pt ? "Mostrar" : "Show"; activated => { root.open(); } }
+        MenuSeparator { }
+        MenuItem { title: root.pt ? "Sair" : "Quit"; activated => { root.quit(); } }
+    }
+}

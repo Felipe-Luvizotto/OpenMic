@@ -19,8 +19,6 @@ Both apps follow your system language — Portuguese or English.
    ```powershell
    irm https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.ps1 | iex
    ```
-
-   It installs Python and Git first if they are missing.
 2. Install [VB-CABLE](https://vb-audio.com/Cable/) once and restart. Windows only lets a signed driver create a microphone, and this free one does it; OpenMic shows a button for it if it is missing.
 3. Open OpenMic from the Start menu. If the firewall asks, allow private networks.
 4. In your call app, choose **CABLE Output** as the microphone.
@@ -30,7 +28,7 @@ Both apps follow your system language — Portuguese or English.
 With [Homebrew](https://brew.sh):
 
 ```bash
-brew install git python opus blackhole-2ch
+brew install blackhole-2ch
 curl -fsSL https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.sh | bash
 ```
 
@@ -38,7 +36,7 @@ Restart the Mac once, so it notices the new audio device. Then open OpenMic from
 
 ## Installing on Linux
 
-### From source (recommended)
+### Installer (recommended)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.sh | bash
@@ -48,7 +46,7 @@ Works on any distro with PipeWire or PulseAudio. It installs for your user only 
 
 ```bash
 openmic            # start it
-openmic update     # get the latest version: seconds, only the changed files are downloaded
+openmic update     # get the latest version: a download of about 20 MB
 openmic uninstall  # remove it
 ```
 
@@ -83,11 +81,11 @@ If you'd rather not install FUSE at all, run the AppImage in extract-and-run mod
 
 **Audio backend:** OpenMic creates the virtual microphone through PipeWire's PulseAudio compatibility layer (`pactl`). This ships by default on current Ubuntu, Fedora, and Arch — if your distro still uses plain PulseAudio (no PipeWire), the app needs `pactl` on your `PATH`, which PulseAudio also provides, so it should still work.
 
-The AppImage bundles libopus, which it uses to decode the audio, so you don't need to install it yourself.
+These packages don't update themselves: get the new file when a version comes out. The installer above does.
 
 ### Debian / Ubuntu package
 
-A `.deb` is published on the [Releases page](../../releases) alongside the AppImage. It installs to `/opt/openmic`, adds a launcher entry, and pulls in `libopus0`, `libpulse0` and `pulseaudio-utils` through your package manager:
+A `.deb` is published on the [Releases page](../../releases) alongside the AppImage. It needs Ubuntu 22.04 or Debian 12 or newer, adds a launcher entry, and pulls in what it needs through your package manager:
 
 ```bash
 sudo apt install ./openmic_*_amd64.deb
@@ -95,14 +93,12 @@ sudo apt install ./openmic_*_amd64.deb
 
 ### Arch Linux
 
-A `PKGBUILD` lives in [`desktop/packaging/aur`](desktop/packaging/aur). It runs the app from source against Arch's own Python packages instead of a bundled copy:
+[`desktop-rs/packaging/aur`](desktop-rs/packaging/aur) has a `PKGBUILD`, which builds the app on your computer:
 
 ```bash
-cd desktop/packaging/aur
+cd desktop-rs/packaging/aur
 makepkg -si
 ```
-
-It needs `python-opuslib` from the AUR (`yay -S python-opuslib`, or build it the same way) — without it the desktop can't decode the phone's audio.
 
 ### Running in the background
 
@@ -130,25 +126,25 @@ iOS isn't distributed yet: signing and TestFlight need a paid Apple Developer ac
 
 ## While you're connected
 
+- **Hear yourself**: click "Test microphone" on the computer to hear exactly what others would. Use headphones, or the phone picks up its own sound and echoes.
 - **Audio quality**: the phone offers 16, 24 (default) and 48 kbps. Lower survives a congested network; higher sounds better when the WiFi can carry it. Your choice is remembered.
 - **Connection quality**: the desktop app shows the audio level, bandwidth and packet loss live — that's how you tell "the WiFi is bad" apart from "the microphone is bad".
-- **Background noise**: the computer removes it with [RNNoise](https://github.com/xiph/rnnoise), a small neural network trained to keep only the voice, so typing and fans go too. Everything runs on your computer. For music, or with the phone far away, turn off "Strong noise reduction" under "Settings and details". On older versions of macOS, where RNNoise isn't available, a simpler reduction is used.
-- **Dropouts**: audio frames are played in sequence order, and a lost frame is reconstructed by the codec instead of clicking. The buffer adapts to your WiFi: around 20 ms on a good network, more on a bad one, and it shrinks back after a stall instead of leaving the microphone delayed.
+- **Background noise**: the computer removes it with [RNNoise](https://github.com/xiph/rnnoise), a small neural network trained to keep only the voice, so typing and fans go too. Everything runs on your computer. For music, or with the phone far away, turn off "Strong noise reduction" under "Settings and details". On Macs with Intel processors or older versions of macOS, where RNNoise isn't available, a simpler reduction is used.
+- **Dropouts**: every bit of voice is sent twice, so a short WiFi loss usually isn't heard at all. Audio frames are played in sequence order, and a lost frame is reconstructed by the codec instead of clicking. The buffer adapts to your WiFi: around 20 ms on a good network, more on a bad one, and it shrinks back after a stall instead of leaving the microphone delayed.
 - **No time limit**: if the WiFi drops or the computer restarts, the phone reconnects by itself, for up to 30 minutes.
 - **Only your phone**: the desktop accepts audio exclusively from a device that completed pairing, so nothing else on the WiFi can push sound into your virtual microphone.
 
 ## Artwork
 
-The background images (`desktop/openmic/assets/background.png` and `mobile/assets/background.webp`) are Tokyo Ghoul art. They belong to their authors and are not covered by this project's MIT license. To use others, replace those two files.
+The background images (`desktop-rs/assets/backdrop.png` and `mobile/assets/background.webp`) are Tokyo Ghoul art. They belong to their authors and are not covered by this project's MIT license. To use others, replace those two files.
 
 ## Developing
 
 ```bash
-# Desktop
-cd desktop
-python3 -m venv .venv && .venv/bin/python packaging/install_requirements.py && .venv/bin/pip install pytest
-QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest      # tests
-.venv/bin/python main.py                                  # run it
+# Desktop, in Rust (https://rustup.rs)
+cd desktop-rs
+cargo test
+cargo run --release
 
 # Mobile
 cd mobile
@@ -157,11 +153,15 @@ flutter test
 flutter analyze
 ```
 
-The protocol between the two apps is documented in [docs/protocol.md](docs/protocol.md). Both test suites run on every push and pull request, the desktop one on Linux, Windows and macOS.
+The `desktop/` folder holds the previous desktop app, in Python, which moves itself to this one. The protocol between the two apps is documented in [docs/protocol.md](docs/protocol.md). Both test suites run on every push and pull request, the desktop one on Linux, Windows and macOS.
+
+### Made with
+
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg)](https://slint.dev)
 
 ### Publishing a change
 
-Merge it to `main`; there is nothing to build or upload. Desktop installs pick it up with "Check for updates", and a change under `mobile/` is built, signed and published as an APK automatically. Tags (`v1.2.3`) are only needed for a new AppImage and `.deb`.
+Merge it to `main`; there is nothing to build or upload. A change under `desktop-rs/` is built, tested and published for every system, and installs get it with "Check for updates"; one under `mobile/` is built, signed and published as an APK. Tags (`v1.2.3`) are only needed for a new AppImage and `.deb`.
 
 ---
 
@@ -183,8 +183,6 @@ Os dois apps seguem o idioma do sistema — português ou inglês.
    ```powershell
    irm https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.ps1 | iex
    ```
-
-   Ele instala o Python e o Git antes, se faltarem.
 2. Instale o [VB-CABLE](https://vb-audio.com/Cable/) uma vez e reinicie. O Windows só deixa um driver assinado criar um microfone, e esse, grátis, faz isso; o OpenMic mostra um botão para ele se faltar.
 3. Abra o OpenMic pelo menu Iniciar. Se o firewall perguntar, permita em redes privadas.
 4. No app da chamada, escolha **CABLE Output** como microfone.
@@ -194,7 +192,7 @@ Os dois apps seguem o idioma do sistema — português ou inglês.
 Com o [Homebrew](https://brew.sh):
 
 ```bash
-brew install git python opus blackhole-2ch
+brew install blackhole-2ch
 curl -fsSL https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.sh | bash
 ```
 
@@ -202,7 +200,7 @@ Reinicie o Mac uma vez, para ele reconhecer o novo dispositivo de áudio. Depois
 
 ## Instalando no Linux
 
-### Direto do código (recomendado)
+### Instalador (recomendado)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.sh | bash
@@ -212,7 +210,7 @@ Funciona em qualquer distro com PipeWire ou PulseAudio. Instala só para o seu u
 
 ```bash
 openmic            # abrir
-openmic update     # pegar a versão mais nova: segundos, só baixa os arquivos que mudaram
+openmic update     # pegar a versão mais nova: um download de uns 20 MB
 openmic uninstall  # remover
 ```
 
@@ -247,11 +245,11 @@ Se preferir não instalar o FUSE, dá pra rodar o AppImage em modo de extração
 
 **Backend de áudio:** o OpenMic cria o microfone virtual através da camada de compatibilidade PulseAudio do PipeWire (`pactl`). Isso já vem por padrão no Ubuntu, Fedora e Arch atuais — se sua distro ainda usa PulseAudio puro (sem PipeWire), o app só precisa do `pactl` disponível no `PATH`, que o PulseAudio também fornece, então deve funcionar do mesmo jeito.
 
-O AppImage já inclui a libopus, que ele usa para decodificar o áudio, então você não precisa instalar isso.
+Esses pacotes não se atualizam sozinhos: baixe o arquivo novo quando sair versão. O instalador acima atualiza.
 
 ### Pacote Debian / Ubuntu
 
-Um `.deb` é publicado na [página de Releases](../../releases) junto com o AppImage. Ele instala em `/opt/openmic`, cria o atalho no menu e resolve `libopus0`, `libpulse0` e `pulseaudio-utils` pelo seu gerenciador de pacotes:
+Um `.deb` é publicado na [página de Releases](../../releases) junto com o AppImage. Ele pede Ubuntu 22.04 ou Debian 12 ou mais novo, cria o atalho no menu e instala o que precisa pelo seu gerenciador de pacotes:
 
 ```bash
 sudo apt install ./openmic_*_amd64.deb
@@ -259,14 +257,12 @@ sudo apt install ./openmic_*_amd64.deb
 
 ### Arch Linux
 
-Tem um `PKGBUILD` em [`desktop/packaging/aur`](desktop/packaging/aur). Ele roda o app direto do código, usando os pacotes Python do próprio Arch em vez de uma cópia embutida:
+O [`desktop-rs/packaging/aur`](desktop-rs/packaging/aur) tem um `PKGBUILD`, que compila o app no seu computador:
 
 ```bash
-cd desktop/packaging/aur
+cd desktop-rs/packaging/aur
 makepkg -si
 ```
-
-Precisa do `python-opuslib` do AUR (`yay -S python-opuslib`, ou compile do mesmo jeito) — sem ele o desktop não consegue decodificar o áudio do celular.
 
 ### Rodando em segundo plano
 
@@ -294,25 +290,25 @@ O iOS ainda não é distribuído: assinar e publicar no TestFlight exige conta p
 
 ## Enquanto estiver conectado
 
+- **Ouça a si mesmo**: clique em "Testar microfone" no computador para ouvir exatamente o que os outros ouviriam. Use fone, senão o celular capta o próprio som e dá eco.
 - **Qualidade do áudio**: o celular oferece 16, 24 (padrão) e 48 kbps. Menor aguenta rede congestionada; maior soa melhor quando o WiFi dá conta. A escolha fica salva.
 - **Qualidade da conexão**: o app do computador mostra o nível do áudio, a banda e a perda de pacotes ao vivo — é assim que você separa "o WiFi está ruim" de "o microfone está ruim".
-- **Ruído de fundo**: o computador tira com o [RNNoise](https://github.com/xiph/rnnoise), uma pequena rede neural treinada para deixar só a voz, então teclado e ventilador também somem. Tudo roda no seu computador. Para música, ou com o celular longe, desligue "Redução forte" em "Ajustes e detalhes". Em versões antigas do macOS, onde o RNNoise não está disponível, é usada uma redução mais simples.
-- **Cortes no áudio**: os quadros são tocados em ordem de sequência, e quadro perdido é reconstruído pelo codec em vez de dar estalo. O buffer se adapta ao seu WiFi: uns 20 ms em rede boa, mais em rede ruim, e volta a encolher depois de uma travada em vez de deixar o microfone atrasado.
+- **Ruído de fundo**: o computador tira com o [RNNoise](https://github.com/xiph/rnnoise), uma pequena rede neural treinada para deixar só a voz, então teclado e ventilador também somem. Tudo roda no seu computador. Para música, ou com o celular longe, desligue "Redução forte" em "Ajustes e detalhes". Em Macs com processador Intel ou versões antigas do macOS, onde o RNNoise não está disponível, é usada uma redução mais simples.
+- **Cortes no áudio**: cada pedaço de voz é enviado duas vezes, então uma perda curta do WiFi geralmente nem é ouvida. Os quadros são tocados em ordem de sequência, e quadro perdido é reconstruído pelo codec em vez de dar estalo. O buffer se adapta ao seu WiFi: uns 20 ms em rede boa, mais em rede ruim, e volta a encolher depois de uma travada em vez de deixar o microfone atrasado.
 - **Sem limite de tempo**: se o WiFi cair ou o computador reiniciar, o celular reconecta sozinho, por até 30 minutos.
 - **Só o seu celular**: o computador aceita áudio exclusivamente de um aparelho que concluiu o emparelhamento, então nada mais na rede consegue empurrar som pro seu microfone virtual.
 
 ## Imagens de fundo
 
-As imagens de fundo (`desktop/openmic/assets/background.png` e `mobile/assets/background.webp`) são artes de Tokyo Ghoul. Pertencem aos seus autores e não são cobertas pela licença MIT deste projeto. Para usar outras, troque esses dois arquivos.
+As imagens de fundo (`desktop-rs/assets/backdrop.png` e `mobile/assets/background.webp`) são artes de Tokyo Ghoul. Pertencem aos seus autores e não são cobertas pela licença MIT deste projeto. Para usar outras, troque esses dois arquivos.
 
 ## Desenvolvendo
 
 ```bash
-# Desktop
-cd desktop
-python3 -m venv .venv && .venv/bin/python packaging/install_requirements.py && .venv/bin/pip install pytest
-QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest      # testes
-.venv/bin/python main.py                                  # rodar
+# Desktop, em Rust (https://rustup.rs)
+cd desktop-rs
+cargo test
+cargo run --release
 
 # Mobile
 cd mobile
@@ -321,8 +317,12 @@ flutter test
 flutter analyze
 ```
 
-O protocolo entre os dois apps está documentado em [docs/protocol.md](docs/protocol.md). Os dois conjuntos de testes rodam em todo push e pull request, o do desktop em Linux, Windows e macOS.
+A pasta `desktop/` tem o app de computador anterior, em Python, que se troca sozinho por este. O protocolo entre os dois apps está documentado em [docs/protocol.md](docs/protocol.md). Os dois conjuntos de testes rodam em todo push e pull request, o do desktop em Linux, Windows e macOS.
+
+### Feito com
+
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg)](https://slint.dev)
 
 ### Publicando uma mudança
 
-Faça o merge na `main`; não há nada para compilar ou subir. As instalações de computador pegam pelo "Buscar atualização", e uma mudança em `mobile/` é compilada, assinada e publicada como APK automaticamente. Tags (`v1.2.3`) só são necessárias para gerar AppImage e `.deb` novos.
+Faça o merge na `main`; não há nada para compilar ou subir. Uma mudança em `desktop-rs/` é compilada, testada e publicada para todos os sistemas, e as instalações pegam pelo "Buscar atualização"; uma em `mobile/` é compilada, assinada e publicada como APK. Tags (`v1.2.3`) só são necessárias para gerar AppImage e `.deb` novos.
