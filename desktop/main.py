@@ -7,10 +7,11 @@ import subprocess
 import sys
 import threading
 from enum import Enum
+from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QLocale, QObject, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -33,6 +34,7 @@ from PySide6.QtWidgets import (
 
 from openmic import __version__, audio_system, desktop_entry, theme, updater
 from openmic.audio_system import CableMissingError, VirtualMicError
+from openmic.backdrop import load_backdrop
 from openmic.discovery import ServiceAdvertiser
 from openmic.i18n import detect_language, set_language, tr
 from openmic.net_ifaces import get_local_ips
@@ -43,6 +45,7 @@ from openmic.stream_stats import StreamSnapshot
 from openmic.widgets import LevelMeter, MicButton, Switch
 
 CONTENT_WIDTH = 460
+BACKGROUND_PATH = Path(__file__).resolve().parent / "openmic" / "assets" / "background.png"
 STATS_REFRESH_MS = 1000
 LEVEL_REFRESH_MS = 40
 # WiFi often comes up after an autostarted app, or changes address later.
@@ -191,10 +194,11 @@ class MainWindow(QWidget):
         self._signals.update_finished.connect(self._on_update_finished)
         self._bridge.on_output_error = self._signals.output_lost.emit
 
-        self._theme = theme.current()
+        self._theme = theme.THEME
+        self._artwork = load_backdrop(BACKGROUND_PATH)
+        self._backdrop = QPixmap()
         self._build_layout()
-        self._apply_theme()
-        QApplication.styleHints().colorSchemeChanged.connect(self._apply_theme)
+        self.setStyleSheet(theme.stylesheet(self._theme))
 
         self._refresh_device_list()
         self._show_state()
@@ -205,6 +209,25 @@ class MainWindow(QWidget):
 
         self._tray: Optional[QSystemTrayIcon] = None
         self._setup_tray_icon()
+
+    def paintEvent(self, event) -> None:
+        """The artwork fills the window, keeping its right side in view."""
+        if not self._artwork.isNull() and self._backdrop.size() != self.size():
+            scaled = self._artwork.scaled(
+                self.size(), Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation
+            )
+            self._backdrop = scaled.copy(
+                scaled.width() - self.width(), 0, self.width(), self.height()
+            )
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(self._theme.window))
+        painter.drawPixmap(0, 0, self._backdrop)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        # With room to spare, leave the character uncovered.
+        wide = self.width() >= 2 * CONTENT_WIDTH + 100
+        self._centered.setContentsMargins(16, 16, self.width() // 2 if wide else 16, 16)
 
     def _timer(self, interval_ms: int, callback) -> QTimer:
         timer = QTimer(self)
@@ -219,7 +242,7 @@ class MainWindow(QWidget):
         content.setObjectName("content")
         # Tiling window managers stretch the window to whatever space there
         # is; the controls stay together in the middle of it.
-        centered = QHBoxLayout(content)
+        self._centered = centered = QHBoxLayout(content)
         centered.setContentsMargins(16, 16, 16, 16)
         controls = QWidget()
         controls.setMaximumWidth(CONTENT_WIDTH)
@@ -395,17 +418,6 @@ class MainWindow(QWidget):
         footer.addWidget(self._update_button)
         layout.addLayout(footer)
         return card
-
-    def _apply_theme(self, *_) -> None:
-        self._theme = theme.current()
-        self.setStyleSheet(theme.stylesheet(self._theme))
-        for widget in (
-            self._mic_button,
-            self._meter,
-            self._noise_suppression_checkbox,
-            self._autostart_checkbox,
-        ):
-            widget.set_theme(self._theme)
 
     def _on_advanced_toggled(self, shown: bool) -> None:
         self._advanced_toggle.setArrowType(Qt.DownArrow if shown else Qt.RightArrow)

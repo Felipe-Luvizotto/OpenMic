@@ -48,7 +48,7 @@ done
 echo "Bundling with PyInstaller..."
 rm -rf build dist OpenMic.spec
 "$VENV_PYINSTALLER" --name OpenMic --onedir --windowed --noconfirm \
-    "${ADD_BINARY_ARGS[@]}" main.py
+    --add-data "openmic/assets:openmic/assets" "${ADD_BINARY_ARGS[@]}" main.py
 
 echo "Assembling AppDir..."
 rm -rf AppDir

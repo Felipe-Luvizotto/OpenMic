@@ -126,6 +126,10 @@ iOS isn't distributed yet: signing and TestFlight need a paid Apple Developer ac
 - **No time limit**: if the WiFi drops or the computer restarts, the phone reconnects by itself, for up to 30 minutes.
 - **Only your phone**: the desktop accepts audio exclusively from a device that completed pairing, so nothing else on the WiFi can push sound into your virtual microphone.
 
+## Artwork
+
+The background images (`desktop/openmic/assets/background.png` and `mobile/assets/background.webp`) are Tokyo Ghoul art. They belong to their authors and are not covered by this project's MIT license. To use others, replace those two files.
+
 ## Developing
 
 ```bash
@@ -274,6 +278,10 @@ O iOS ainda não é distribuído: assinar e publicar no TestFlight exige conta p
 - **Cortes no áudio**: os quadros são tocados em ordem de sequência, e quadro perdido é reconstruído pelo codec em vez de dar estalo. O buffer se adapta ao seu WiFi: uns 20 ms em rede boa, mais em rede ruim, e volta a encolher depois de uma travada em vez de deixar o microfone atrasado.
 - **Sem limite de tempo**: se o WiFi cair ou o computador reiniciar, o celular reconecta sozinho, por até 30 minutos.
 - **Só o seu celular**: o computador aceita áudio exclusivamente de um aparelho que concluiu o emparelhamento, então nada mais na rede consegue empurrar som pro seu microfone virtual.
+
+## Imagens de fundo
+
+As imagens de fundo (`desktop/openmic/assets/background.png` e `mobile/assets/background.webp`) são artes de Tokyo Ghoul. Pertencem aos seus autores e não são cobertas pela licença MIT deste projeto. Para usar outras, troque esses dois arquivos.
 
 ## Desenvolvendo
 

@@ -33,7 +33,8 @@ PKG_DIR="build/deb/openmic_${VERSION}_amd64"
 
 echo "Bundling with PyInstaller..."
 rm -rf build/deb dist/OpenMic OpenMic.spec
-"$VENV_PYINSTALLER" --name OpenMic --onedir --windowed --noconfirm main.py
+"$VENV_PYINSTALLER" --name OpenMic --onedir --windowed --noconfirm \
+    --add-data "openmic/assets:openmic/assets" main.py
 
 echo "Assembling package tree..."
 install -d "$PKG_DIR/DEBIAN"

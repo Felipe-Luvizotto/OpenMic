@@ -139,6 +139,16 @@ class TestMainWindow(unittest.TestCase):
         with patch("main.updater.is_managed", return_value=True):
             self.assertFalse(self._open()._update_button.isHidden())
 
+    def test_artwork_fills_the_window_at_any_size(self):
+        for size in ((420, 500), (1800, 1000), (900, 1000)):
+            self.window.resize(*size)
+            self.window.grab()
+            self.assertEqual(self.window._backdrop.size(), self.window.size())
+
+    def test_missing_artwork_is_not_fatal(self):
+        with patch("main.BACKGROUND_PATH", Path("/nonexistent.png")):
+            self._open().grab()
+
     def test_network_change_is_announced(self):
         self.window._mic_button.click()
         with patch("main.get_local_ips", return_value=["192.168.0.77"]):

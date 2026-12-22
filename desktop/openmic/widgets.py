@@ -22,10 +22,6 @@ class MicButton(QAbstractButton):
     def sizeHint(self) -> QSize:
         return QSize(104, 104)
 
-    def set_theme(self, theme: Theme) -> None:
-        self._theme = theme
-        self.update()
-
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -70,10 +66,6 @@ class Switch(QCheckBox):
         super().__init__(text)
         self._theme = theme
         self.setCursor(Qt.PointingHandCursor)
-
-    def set_theme(self, theme: Theme) -> None:
-        self._theme = theme
-        self.update()
 
     def sizeHint(self) -> QSize:
         text_width = self.fontMetrics().horizontalAdvance(self.text())
@@ -124,10 +116,6 @@ class LevelMeter(QWidget):
         self._levels = deque([0.0] * self.BARS, maxlen=self.BARS)
         self.setMinimumHeight(44)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-
-    def set_theme(self, theme: Theme) -> None:
-        self._theme = theme
-        self.update()
 
     def add(self, level: float) -> None:
         self._levels.append(min(1.0, max(0.0, level)))

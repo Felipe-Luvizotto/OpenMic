@@ -1,10 +1,6 @@
-"""Colours and stylesheet for the desktop window, light and dark."""
+"""Colours and stylesheet for the desktop window."""
 
-import subprocess
 from dataclasses import dataclass
-
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication
 
 
 @dataclass(frozen=True)
@@ -19,56 +15,23 @@ class Theme:
     error: str
 
 
-DARK = Theme(
-    window="#14191a",
-    card="#1d2425",
-    border="#2d3738",
-    text="#e8eeee",
-    muted="#93a3a4",
-    accent="#35c2ae",
-    on_accent="#06201c",
-    error="#f0796f",
-)
-
-LIGHT = Theme(
-    window="#f2f5f5",
-    card="#ffffff",
-    border="#d8e0e0",
-    text="#172021",
-    muted="#5a6b6c",
-    accent="#0b8071",
+# Black, white and red, after the artwork in assets/background.png.
+THEME = Theme(
+    window="#121013",
+    card="rgba(18, 16, 19, 0.86)",
+    border="#3a3035",
+    text="#f6f2f3",
+    muted="#b3a7aa",
+    accent="#f0182d",
     on_accent="#ffffff",
-    error="#b8352b",
+    error="#ff8a80",
 )
-
-
-def current() -> Theme:
-    """The theme matching the desktop's light/dark preference."""
-    scheme = QGuiApplication.styleHints().colorScheme()
-    if scheme == Qt.ColorScheme.Unknown:
-        return DARK if _gsettings_prefers_dark() else LIGHT
-    return DARK if scheme == Qt.ColorScheme.Dark else LIGHT
-
-
-def _gsettings_prefers_dark() -> bool:
-    """Window managers without a desktop around them (Hyprland, Sway, i3)
-    don't tell Qt; their users set the preference here, for GTK apps."""
-    try:
-        result = subprocess.run(
-            ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
-            capture_output=True,
-            text=True,
-            timeout=1,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return "prefer-dark" in result.stdout
 
 
 def stylesheet(theme: Theme) -> str:
     return f"""
     QWidget {{ color: {theme.text}; font-size: 14px; }}
-    QWidget#window, QScrollArea, QWidget#content {{ background: {theme.window}; border: none; }}
+    QWidget#window, QScrollArea, QWidget#content {{ background: transparent; border: none; }}
     QFrame#card {{
         background: {theme.card};
         border: 1px solid {theme.border};
@@ -88,7 +51,10 @@ def stylesheet(theme: Theme) -> str:
     }}
     QPushButton:hover, QPushButton:focus {{ border-color: {theme.accent}; }}
     QPushButton:disabled {{ color: {theme.muted}; }}
-    QToolButton {{ background: transparent; border: none; color: {theme.muted}; padding: 4px 0; }}
+    QToolButton {{
+        background: {theme.card}; border: 1px solid {theme.border}; border-radius: 12px;
+        color: {theme.text}; padding: 7px 14px 7px 8px;
+    }}
     QToolButton:hover, QToolButton:focus {{ color: {theme.text}; }}
     QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
     QScrollBar::handle:vertical {{
