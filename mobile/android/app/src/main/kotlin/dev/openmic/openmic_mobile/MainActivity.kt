@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
 import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.app.ActivityCompat
@@ -65,6 +67,17 @@ class MainActivity : FlutterActivity() {
                 "stopForegroundService" -> {
                     stopStreamingForegroundService()
                     result.success(null)
+                }
+                "minCaptureBufferBytes" -> {
+                    // Zero or negative means the format isn't supported; the
+                    // Dart side then leaves the recorder's default alone.
+                    result.success(
+                        AudioRecord.getMinBufferSize(
+                            call.argument<Int>("sampleRate") ?: 48000,
+                            AudioFormat.CHANNEL_IN_MONO,
+                            AudioFormat.ENCODING_PCM_16BIT
+                        )
+                    )
                 }
                 else -> result.notImplemented()
             }

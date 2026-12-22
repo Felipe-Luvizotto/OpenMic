@@ -20,14 +20,20 @@ void main() {
   ) async {
     await tester.pumpWidget(const OpenMicApp());
 
-    expect(find.text(Strings.tr('connect')), findsOneWidget);
     expect(find.text(Strings.tr('status_disconnected')), findsOneWidget);
+    expect(find.byType(TextField), findsNothing); // out of the way by default
+
+    await tester.tap(find.text(Strings.tr('or_manual')));
+    await tester.pumpAndSettle();
+    expect(find.text(Strings.tr('connect')), findsOneWidget);
     expect(find.byType(TextField), findsNWidgets(2));
   });
 
   testWidgets('Connect button reports an empty IP', (WidgetTester tester) async {
     await tester.pumpWidget(const OpenMicApp());
 
+    await tester.tap(find.text(Strings.tr('or_manual')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(Strings.tr('connect')));
     await tester.pump();
 
@@ -38,6 +44,6 @@ void main() {
     await tester.pumpWidget(const OpenMicApp());
 
     expect(find.text(Strings.tr('quality_title')), findsOneWidget);
-    expect(find.byType(DropdownButton<int>), findsOneWidget);
+    expect(find.byType(SegmentedButton<int>), findsOneWidget);
   });
 }

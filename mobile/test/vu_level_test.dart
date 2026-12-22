@@ -41,14 +41,21 @@ void main() {
       expect(() => tracker.add(Uint8List.fromList(<int>[1, 2, 3])), returnsNormally);
     });
 
-    test('the moving average smooths a single loud chunk', () {
-      final VuLevelTracker tracker = VuLevelTracker(window: 10);
-      for (int i = 0; i < 9; i++) {
-        tracker.add(pcmChunk(0, 100));
+    test('speech registers on the very first chunk', () {
+      // The meter used to average the last 50 chunks and lagged seconds
+      // behind the voice.
+      expect(VuLevelTracker().add(pcmChunk(6000, 960)), greaterThan(0.4));
+    });
+
+    test('falls back within half a second of silence', () {
+      final VuLevelTracker tracker = VuLevelTracker();
+      tracker.add(pcmChunk(20000, 960));
+      final double justAfter = tracker.add(pcmChunk(0, 960));
+      expect(justAfter, greaterThan(0.5)); // no flicker between syllables
+      for (int i = 0; i < 25; i++) {
+        tracker.add(pcmChunk(0, 960));
       }
-      final double smoothed = tracker.add(pcmChunk(32000, 100));
-      final double instant = VuLevelTracker(window: 1).add(pcmChunk(32000, 100));
-      expect(smoothed, lessThan(instant));
+      expect(tracker.level, lessThan(0.05));
     });
 
     test('reset returns to zero', () {

@@ -59,6 +59,9 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   static const Duration _baseReconnectDelay = Duration(seconds: 1);
   Timer? _reconnectTimer;
   bool _userInitiatedDisconnect = false;
+  // Which connect attempt is current. One that was cancelled keeps waiting
+  // for its reply in the background, and must not touch the next one.
+  int _attempt = 0;
 
   DeviceCredentials? _credentials;
 
@@ -67,8 +70,9 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   int _bitrate = Protocol.opusBitrate;
 
   final VuLevelTracker _vuTracker = VuLevelTracker();
-  double _vuLevel = 0.0;
-  Timer? _vuUpdateTimer;
+  // A notifier rather than setState: the level changes ~25 times a second and
+  // must not rebuild the whole screen each time.
+  final ValueNotifier<double> _level = ValueNotifier<double>(0.0);
 
   BonsoirDiscovery? _discovery;
   StreamSubscription<BonsoirDiscoveryEvent>? _discoverySubscription;
@@ -94,7 +98,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     _portController.dispose();
     _recorder.dispose();
     _opusEncoder?.destroy();
-    _vuUpdateTimer?.cancel();
+    _level.dispose();
     super.dispose();
   }
 
@@ -241,6 +245,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     // A fresh connect attempt is never user-cancelled, so auto-reconnect is
     // allowed again.
     _userInitiatedDisconnect = false;
+    final int attempt = ++_attempt;
     await acquireWifiLock();
     await startForegroundService();
 
@@ -249,7 +254,9 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
       _errorMessage = null;
     });
 
-    if (!await _recorder.hasPermission()) {
+    final bool allowed = await _recorder.hasPermission();
+    if (attempt != _attempt) return; // cancelled meanwhile
+    if (!allowed) {
       setState(() {
         _status = ConnectionStatus.error;
         _errorMessage = Strings.tr('mic_permission_denied');
@@ -323,6 +330,9 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
 
       throw Exception(Strings.tr('unexpected_response', <String, Object?>{'type': responseType}));
     } catch (error) {
+      // Cancelling closes the socket under the attempt in progress, which
+      // lands here; it was already torn down and isn't an error.
+      if (attempt != _attempt) return;
       setState(() {
         _status = ConnectionStatus.error;
         _errorMessage = error.toString();
@@ -419,7 +429,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
 
   // -------------------------------------------------------------- streaming
 
-  void _startStreaming() {
+  Future<void> _startStreaming() async {
     _sequence = 0;
     _reconnectAttempt = 0;
     _reconnectTimer?.cancel();
@@ -429,8 +439,11 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     final bool useOpus = _opusEncoder != null;
     if (!useOpus) _logDebug('Opus encoder not available, falling back to PCM');
 
+    final int attempt = _attempt;
+    final int? captureBuffer = await minCaptureBufferBytes(Protocol.sampleRate);
+    if (attempt != _attempt) return;
     final Future<Stream<Uint8List>> audioStream = _recorder.startStream(
-      const RecordConfig(
+      RecordConfig(
         encoder: AudioEncoder.pcm16bits,
         sampleRate: Protocol.sampleRate,
         numChannels: Protocol.channels,
@@ -438,6 +451,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         // NoiseSuppressor effect / iOS voice processing) when the device
         // supports it. No-op otherwise — never throws.
         noiseSuppress: true,
+        streamBufferSize: captureBuffer,
       ),
     );
     audioStream.then((Stream<Uint8List> stream) {
@@ -467,7 +481,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     final SimpleOpusEncoder? encoder = _opusEncoder;
     if (socket == null || address == null || encoder == null) return;
 
-    _updateVuLevel(pcmChunk);
+    _level.value = _vuTracker.add(pcmChunk);
 
     final int maxFrameBytes = Protocol.maxFrameBytesFor(_bitrate);
     final List<Uint8List> frames = _framer.addChunk(
@@ -494,7 +508,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     final InternetAddress? address = _serverAddress;
     if (socket == null || address == null) return;
 
-    _updateVuLevel(chunk);
+    _level.value = _vuTracker.add(chunk);
 
     try {
       socket.send(Protocol.packAudio(_sequence, chunk), address, _serverPort);
@@ -505,19 +519,6 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         _handleConnectionLost();
       }
     }
-  }
-
-  void _updateVuLevel(Uint8List pcmChunk) {
-    final double level = _vuTracker.add(pcmChunk);
-    // Repaint at ~30fps, not once per audio chunk.
-    if (_vuUpdateTimer?.isActive ?? false) return;
-    _vuUpdateTimer = Timer(const Duration(milliseconds: 33), () {
-      if (mounted) {
-        setState(() {
-          _vuLevel = level;
-        });
-      }
-    });
   }
 
   // ------------------------------------------------------------- reconnect
@@ -570,6 +571,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     _audioSubscription = null;
     _framer.clear();
     _vuTracker.reset();
+    if (mounted) _level.value = 0.0;
 
     if (await _recorder.isRecording()) {
       await _recorder.stop();
@@ -588,7 +590,6 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     if (mounted) {
       setState(() {
         _status = ConnectionStatus.disconnected;
-        _vuLevel = 0.0;
       });
     }
   }
@@ -596,6 +597,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   /// Disconnect because the user asked: block auto-reconnect.
   Future<void> _disconnectByUser() async {
     _userInitiatedDisconnect = true;
+    _attempt++;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _reconnectAttempt = 0;
@@ -637,9 +639,10 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         status: _status,
         errorMessage: _errorMessage,
         bitrate: _bitrate,
-        vuLevel: _vuLevel,
+        level: _level,
         onConnectDiscovered: _connectToDiscovered,
-        onPrimaryAction: _status == ConnectionStatus.streaming ? _disconnectByUser : _connect,
+        onConnectManual: _connect,
+        onStop: _disconnectByUser,
         onBitrateChanged: _onBitrateChanged,
       ),
     );

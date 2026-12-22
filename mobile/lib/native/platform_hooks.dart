@@ -21,6 +21,27 @@ Future<void> startForegroundService() => _invoke('startForegroundService');
 
 Future<void> stopForegroundService() => _invoke('stopForegroundService');
 
+/// The smallest capture buffer this phone supports, in bytes; null when the
+/// platform default should be used.
+///
+/// The recorder only hands audio over once its whole buffer is full, and by
+/// default it asks for twice the minimum — which holds every word back for
+/// twice as long as needed and then sends it as a burst.
+Future<int?> minCaptureBufferBytes(int sampleRate) async {
+  if (!Platform.isAndroid) return null;
+  try {
+    final int? bytes = await _nativeChannel.invokeMethod<int>(
+      'minCaptureBufferBytes',
+      <String, int>{'sampleRate': sampleRate},
+    );
+    return bytes != null && bytes > 0 ? bytes : null;
+  } on PlatformException {
+    return null;
+  } on MissingPluginException {
+    return null;
+  }
+}
+
 Future<void> _invoke(String method) async {
   if (!Platform.isAndroid) return;
   try {

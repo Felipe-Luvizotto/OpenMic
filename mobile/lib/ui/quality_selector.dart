@@ -6,18 +6,15 @@ import '../protocol.dart';
 /// Picks the Opus bitrate used for streaming.
 ///
 /// Lower settings survive a congested network; higher ones sound noticeably
-/// better when the WiFi can carry them. Locked while streaming because the
-/// encoder is created once per session.
+/// better when the WiFi can carry them.
 class QualitySelector extends StatelessWidget {
   const QualitySelector({
     super.key,
     required this.bitrate,
-    required this.enabled,
     required this.onChanged,
   });
 
   final int bitrate;
-  final bool enabled;
   final ValueChanged<int> onChanged;
 
   static const Map<int, String> _labelKeys = <int, String>{
@@ -29,8 +26,8 @@ class QualitySelector extends StatelessWidget {
   static String labelFor(int value) => Strings.tr(_labelKeys[value] ?? 'quality_normal');
 
   /// Nearest offered preset. A stored value from another build (or a hand
-  /// edited preference) must still match one of the dropdown's items, or
-  /// Flutter asserts on a value that isn't in the list.
+  /// edited preference) must still match one of the options, or none of them
+  /// would show as selected.
   static int snapToPreset(int value) {
     int best = Protocol.opusBitratePresets.first;
     for (final int preset in Protocol.opusBitratePresets) {
@@ -43,29 +40,25 @@ class QualitySelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Text(Strings.tr('quality_title'), style: theme.textTheme.titleSmall),
         const SizedBox(height: 8),
-        DropdownButton<int>(
-          value: bitrate,
-          isExpanded: true,
-          items: Protocol.opusBitratePresets
-              .map((int value) => DropdownMenuItem<int>(
-                    value: value,
-                    child: Text(labelFor(value)),
-                  ))
-              .toList(),
-          onChanged: enabled
-              ? (int? value) {
-                  if (value != null) onChanged(value);
-                }
-              : null,
+        SegmentedButton<int>(
+          showSelectedIcon: false,
+          segments: <ButtonSegment<int>>[
+            for (final int preset in Protocol.opusBitratePresets)
+              ButtonSegment<int>(value: preset, label: Text(labelFor(preset))),
+          ],
+          selected: <int>{bitrate},
+          onSelectionChanged: (Set<int> selection) => onChanged(selection.first),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 8),
         Text(
           Strings.tr('quality_hint'),
-          style: theme.textTheme.bodySmall?.copyWith(color: Colors.grey),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
         ),
       ],
     );
