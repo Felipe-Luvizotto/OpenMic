@@ -314,8 +314,6 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     // allowed again.
     _userInitiatedDisconnect = false;
     final int attempt = ++_attempt;
-    await _stayAwake();
-
     setState(() {
       _status = ConnectionStatus.connecting;
       _errorMessage = null;
@@ -331,6 +329,10 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
       unawaited(_letSleep());
       return;
     }
+    // Only now: Android closes an app that starts a microphone service without
+    // the permission to use the microphone.
+    await _stayAwake();
+    if (attempt != _attempt) return;
 
     try {
       _serverAddress = InternetAddress(ip);

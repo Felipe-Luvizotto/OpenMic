@@ -95,7 +95,7 @@ jobs:
           script: |
             mkdir -p phone-test
             adb shell settings put global hide_error_dialogs 1
-            adb install -g mobile/build/app/outputs/flutter-apk/app-release.apk
+            adb install mobile/build/app/outputs/flutter-apk/app-release.apk
             xvfb-run -a -s "-screen 0 460x720x24" python desktop-rs/e2e/phone_e2e.py desktop-rs/target/release/openmic phone-test
 
       - uses: actions/upload-artifact@v4

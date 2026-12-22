@@ -115,6 +115,10 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun startStreamingForegroundService() {
+        // From Android 14 on, the service would bring the whole app down.
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
         val intent = Intent(this, StreamingForegroundService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(intent)

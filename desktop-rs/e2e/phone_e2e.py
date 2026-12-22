@@ -199,17 +199,22 @@ class Desktop:
         return f"{private / 1024:.0f} MB private, {sizes['Rss'] / 1024:.0f} MB in all"
 
 
-def beeps_in(pcm: bytes) -> int:
-    """Number of 50 ms slices of ``pcm`` that are clearly the beep."""
+def beep_slices(pcm: bytes) -> list[np.ndarray]:
+    """The 50 ms slices of ``pcm`` that are clearly the beep."""
     size = RATE // 20
     samples = np.frombuffer(pcm[: len(pcm) // 2 * 2], np.int16).astype(float)
-    found = 0
+    found = []
     for start in range(0, len(samples) - size + 1, size):
         piece = samples[start : start + size]
         if np.abs(piece).max() > 300:
             peak = np.argmax(np.abs(np.fft.rfft(piece))) * RATE / size
-            found += abs(peak - BEEP_HZ) <= 20
+            if abs(peak - BEEP_HZ) <= 20:
+                found.append(piece)
     return found
+
+
+def beeps_in(pcm: bytes) -> int:
+    return len(beep_slices(pcm))
 
 
 def record(seconds: float) -> bytes:
@@ -228,8 +233,14 @@ def record(seconds: float) -> bytes:
 
 
 def loudness() -> float:
-    """Peak of the beeps on the virtual microphone, ignoring stray samples."""
-    return float(np.percentile(np.abs(np.frombuffer(record(3), np.int16).astype(float)), 95))
+    """How high the beeps on the virtual microphone reach.
+
+    A busy emulator puts silence between the sound it is late with, so only
+    the beeps count; and only the best of them, as silence may cut into some.
+    """
+    slices = beep_slices(record(5))
+    assert slices, "no beeps to measure"
+    return float(np.percentile([np.percentile(np.abs(piece), 99) for piece in slices], 75))
 
 
 def wait_for_beeps(timeout: float) -> None:
@@ -288,11 +299,14 @@ def main() -> None:
     try:
         log("Opening the app and pairing")
         adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
-        phone.wait_text("Microphone off", 120)
+        # Installed as a person would: nothing is allowed until asked.
+        phone._tap(phone.wait_text("^Allow$", 120))
+        phone.wait_text("Microphone off")
         desktop.open()
         screenshot("start")
         phone.tap("Type the address instead")
         phone.submit(0, "10.0.2.2")  # the host, seen from the emulator
+        phone.tap("^While using the app$")
         phone.wait_text("Confirm the PIN")
         time.sleep(1)
         screenshot("pairing")
