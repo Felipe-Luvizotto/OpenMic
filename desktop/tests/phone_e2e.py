@@ -245,9 +245,6 @@ def main() -> None:
         window.grab().save(str(OUT / f"{shots}-{name}-desktop.png"))
 
     beeper = Beeper(home)
-    late = os.environ.get("BEEP_START") == "late"
-    if not late:
-        beeper.start()
     try:
         log("Opening the app and pairing")
         adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
@@ -264,9 +261,9 @@ def main() -> None:
         screenshot("pairing")
         phone.tap("^Confirm$")
         phone.wait_text("On air")
-        if late:
-            beeper.start()
-            pump(3)
+        # Only now: the emulator drops sound sent before something records.
+        beeper.start()
+        pump(3)
         log(f"  desktop says: {window._status_label.text()}")
         log(f"  {beeper.sent} packets injected, level {window._bridge.level:.3f}, "
             f"{window._bridge.stats()}")

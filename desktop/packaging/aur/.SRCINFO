@@ -2,7 +2,7 @@ pkgbase = openmic
 	pkgdesc = Use your phone as a wireless microphone over WiFi
 	pkgver = 0.1.0
 	pkgrel = 1
-	url = https://github.com/blackxzin/OpenMic
+	url = https://github.com/Felipe-Luvizotto/OpenMic
 	arch = any
 	license = MIT
 	depends = python
@@ -14,7 +14,7 @@ pkgbase = openmic
 	depends = opus
 	depends = libpulse
 	depends = python-opuslib
-	source = openmic-0.1.0.tar.gz::https://github.com/blackxzin/OpenMic/archive/refs/tags/v0.1.0.tar.gz
+	source = openmic-0.1.0.tar.gz::https://github.com/Felipe-Luvizotto/OpenMic/archive/refs/tags/v0.1.0.tar.gz
 	sha256sums = SKIP
 
 pkgname = openmic

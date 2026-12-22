@@ -8,7 +8,7 @@ pkgver=0.1.0
 pkgrel=1
 pkgdesc="Use your phone as a wireless microphone over WiFi"
 arch=('any')
-url="https://github.com/blackxzin/OpenMic"
+url="https://github.com/Felipe-Luvizotto/OpenMic"
 license=('MIT')
 depends=(
   'python'

@@ -12,22 +12,12 @@ on:
 
 concurrency:
   group: phone-test-${{ github.ref }}
-  cancel-in-progress: false  # slow: let the current run report first
+  cancel-in-progress: true
 
 jobs:
   phone:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        # Temporary: finding out which setup gives the emulator a microphone.
-        include:
-          - {name: none-early, driver: none, audio: -allow-host-audio, beep: early}
-          - {name: none-late, driver: none, audio: -allow-host-audio, beep: late}
-          - {name: noaudio-late, driver: none, audio: -no-audio, beep: late}
-          - {name: pulse-late, driver: pa, audio: -allow-host-audio, beep: late}
-    name: phone (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
 
@@ -79,15 +69,14 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           PYTHON_KEYRING_BACKEND: keyring.backends.fail.Keyring
           OPENMIC_LANG: en
-          QEMU_AUDIO_DRV: ${{ matrix.driver }}
-          BEEP_START: ${{ matrix.beep }}
+          QEMU_AUDIO_DRV: none  # the test injects the sound itself
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none ${{ matrix.audio }} -grpc 8554
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -allow-host-audio -grpc 8554
           script: |
             mkdir -p phone-test
             adb shell settings put global hide_error_dialogs 1
@@ -97,5 +86,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: phone-test-${{ matrix.name }}
+          name: phone-test
           path: phone-test

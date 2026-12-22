@@ -112,7 +112,17 @@ If your desktop environment has no system tray (some minimal Wayland setups), cl
 
 ## Installing on Android / iOS
 
-The easiest way: click **Get the phone app** in the desktop app and point the phone's camera at the code. Or download and install [`OpenMic.apk`](../../releases/download/android-latest/OpenMic.apk) (allow installing from this source when the phone asks; if Play Protect says it doesn't know the app, open the details and choose to install anyway, with no need to turn it off). When a newer version is out, the app shows a button to download it; that check is the only time it contacts the internet.
+On Android:
+
+1. Open OpenMic on the computer and click **Get the phone app**.
+2. Point the phone's camera at the code and open the link. The app downloads.
+3. Open the downloaded file. If the phone asks, allow installing apps from this source.
+4. If Play Protect says it doesn't know the app, open the details and choose to install anyway. There is no need to turn it off.
+5. Open OpenMic on the phone, pick your computer and confirm the PIN.
+
+After installing, you can take that permission back from the browser: OpenMic keeps working, and only asks again when you install an update. Reading this on the phone? [Download it directly](../../releases/download/android-latest/OpenMic.apk).
+
+When a newer version is out, the app shows a button to download it; that check is the only time it contacts the internet.
 
 While streaming, the Android app shows a persistent "OpenMic ativo" notification. This isn't optional — it runs a foreground service so Android doesn't suspend microphone capture when you lock your screen or switch apps. It goes away when you disconnect.
 
@@ -265,7 +275,17 @@ Se o seu ambiente desktop não tiver bandeja do sistema (alguns setups mínimos 
 
 ## Instalando no Android / iOS
 
-O jeito mais fácil: clique em **Baixar no celular** no app do computador e aponte a câmera do celular para o código. Ou baixe e instale o [`OpenMic.apk`](../../releases/download/android-latest/OpenMic.apk) (permita instalar desta fonte quando o celular pedir; se o Play Protect avisar que não conhece o app, abra os detalhes e escolha instalar assim mesmo, sem precisar desativar nada). Quando sair versão nova, o app mostra um botão para baixar; essa consulta é a única vez que ele acessa a internet.
+No Android:
+
+1. Abra o OpenMic no computador e clique em **Baixar no celular**.
+2. Aponte a câmera do celular para o código e abra o link. O app é baixado.
+3. Abra o arquivo baixado. Se o celular pedir, permita instalar apps desta fonte.
+4. Se o Play Protect avisar que não conhece o app, abra os detalhes e escolha instalar assim mesmo. Não precisa desativar nada.
+5. Abra o OpenMic no celular, escolha o seu computador e confirme o PIN.
+
+Depois de instalar, você pode tirar essa permissão do navegador: o OpenMic continua funcionando, e só vai pedir de novo quando você instalar uma atualização. Está lendo isto no celular? [Baixe direto](../../releases/download/android-latest/OpenMic.apk).
+
+Quando sair versão nova, o app mostra um botão para baixar; essa consulta é a única vez que ele acessa a internet.
 
 Enquanto transmite, o app Android mostra uma notificação persistente "OpenMic ativo". Isso não é opcional — ela roda um serviço em foreground pra o Android não suspender a captura do microfone quando você trava a tela ou troca de app. Some quando você desconecta.
 
