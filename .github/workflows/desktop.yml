@@ -9,6 +9,8 @@ on:
     branches: [main]
     paths: &paths
       - "desktop-rs/**"
+      - "desktop/openmic/switch.py"
+      - "install.*"
       - ".github/workflows/desktop.yml"
   pull_request:
     paths: *paths
@@ -58,7 +60,7 @@ jobs:
           python-version: "3.13"
 
       - if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -q -y libfontconfig-dev libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 xvfb
+        run: sudo apt-get update -q && sudo apt-get install -q -y libfontconfig-dev libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 pulseaudio-utils xvfb
 
       - name: Install the virtual cable (macOS)
         if: runner.os == 'macOS'
@@ -109,6 +111,12 @@ jobs:
           else
             python3 packaging/smoke.py ../app/openmic
           fi
+
+      - name: Switch from the Python app, then uninstall
+        run: |
+          mkdir ../site && cp ../out/*.tar.gz ../site/
+          if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
+          $run python3 packaging/check_switch.py ../site
 
       - uses: actions/upload-artifact@v4
         with:
