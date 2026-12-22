@@ -1,11 +1,16 @@
 name: Tests
 
-# Runs on every push and PR: the release workflow only proves the apps
+# Runs on every PR and on main: the release workflow only proves the apps
 # *build*, which says nothing about the protocol, pairing, jitter buffer or
 # audio-source authorization actually still working.
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   desktop:

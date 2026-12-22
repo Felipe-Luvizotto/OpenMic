@@ -1,8 +1,8 @@
 """The real mobile app, on an emulated phone, talking to the real desktop app.
 
 Beeps are played into the phone's microphone; every check listens for them on
-the virtual microphone other apps would use. Needs a booted emulator that
-records from PulseAudio, and the APK installed — see phone-test.yml.
+the virtual microphone other apps would use. Needs a booted emulator
+started with ``-grpc 8554``, and the APK installed — see phone-test.yml.
 
     python tests/phone_e2e.py OUTPUT_DIR
 """
@@ -13,8 +13,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
-import wave
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
@@ -43,21 +43,61 @@ def adb(*args: str, binary: bool = False):
     return result.stdout if binary else result.stdout.decode(errors="replace")
 
 
-def pactl(*args: str) -> str:
-    return subprocess.run(["pactl", *args], capture_output=True, text=True, check=True).stdout
-
-
-def start_beeping(folder: Path) -> subprocess.Popen:
+class Beeper(threading.Thread):
     """Beeps rather than a steady tone, which noise suppression removes."""
-    t = np.arange(RATE * 60) / RATE
-    beeps = 16000 * np.sin(2 * np.pi * BEEP_HZ * t) * (t % 0.6 < 0.3)
-    path = folder / "beeps.wav"
-    with wave.open(str(path), "wb") as file:
-        file.setparams((1, 2, RATE, 0, "NONE", ""))
-        file.writeframes(beeps.astype(np.int16).tobytes())
-    return subprocess.Popen(
-        ["sh", "-c", 'while paplay --device=PhoneMic "$0"; do :; done', str(path)]
-    )
+
+    def __init__(self, folder: Path):
+        super().__init__(daemon=True)
+        from grpc_tools import protoc
+
+        # The emulator ships the description of its own remote control.
+        lib = Path(os.environ["ANDROID_HOME"]) / "emulator" / "lib"
+        proto = next(lib.rglob("emulator_controller.proto"))
+        import grpc_tools
+
+        builtin = Path(grpc_tools.__file__).parent / "_proto"
+        assert protoc.main([
+            "", f"-I{proto.parent}", f"-I{builtin}", f"--python_out={folder}",
+            f"--grpc_python_out={folder}", str(proto),
+        ]) == 0
+        sys.path.insert(0, str(folder))
+        t = np.arange(RATE * 6 // 10) / RATE
+        beep = 16000 * np.sin(2 * np.pi * BEEP_HZ * t) * (t < 0.3)
+        self._pcm = beep.astype(np.int16).tobytes()
+        self.sent = 0
+
+    def run(self) -> None:
+        import emulator_controller_pb2 as pb
+        import emulator_controller_pb2_grpc as pb_grpc
+        import grpc
+
+        audio = pb.AudioFormat(
+            samplingRate=RATE,
+            channels=pb.AudioFormat.Mono,
+            format=pb.AudioFormat.AUD_FMT_S16,
+        )
+
+        def packets():
+            size = RATE * 2 // 50  # 20 ms
+            begun = time.monotonic()
+            count = 0
+            while True:
+                start = count * size % len(self._pcm)
+                yield pb.AudioPacket(format=audio, audio=self._pcm[start : start + size])
+                self.sent += 1
+                count += 1
+                time.sleep(max(0.0, begun + count * 0.02 - time.monotonic()))
+
+        stub = pb_grpc.EmulatorControllerStub(grpc.insecure_channel("localhost:8554"))
+        last = ""
+        while True:
+            try:
+                stub.injectAudio(packets())
+            except grpc.RpcError as error:
+                if error.details() != last:
+                    last = error.details()
+                    log(f"  audio injection: {error.code()} {last}")
+            time.sleep(0.5)
 
 
 class Phone:
@@ -80,7 +120,13 @@ class Phone:
     def wait_text(self, pattern: str, timeout: float = 60):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            for node in self._nodes():
+            nodes = self._nodes()
+            for node in nodes:
+                # The emulator is slow to start: other apps' "isn't
+                # responding" dialogs would cover ours.
+                if node.get("text") == "Wait":
+                    self._tap(node)
+            for node in nodes:
                 text = f"{node.get('text')}\n{node.get('content-desc')}"
                 if re.search(pattern, text, re.MULTILINE):
                     return node
@@ -198,7 +244,8 @@ def main() -> None:
         pump(0.2)
         window.grab().save(str(OUT / f"{shots}-{name}-desktop.png"))
 
-    beeper = start_beeping(home)
+    beeper = Beeper(home)
+    beeper.start()
     try:
         log("Opening the app and pairing")
         adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
@@ -216,8 +263,8 @@ def main() -> None:
         phone.tap("^Confirm$")
         phone.wait_text("On air")
         log(f"  desktop says: {window._status_label.text()}")
-        recorders = pactl("list", "source-outputs", "short").strip()
-        log(f"  recording from the computer: {recorders or 'nothing!'}")
+        log(f"  {beeper.sent} packets injected, level {window._bridge.level:.3f}, "
+            f"{window._bridge.stats()}")
         wait_for_beeps(30)
         screenshot("on-air")
 
@@ -262,7 +309,6 @@ def main() -> None:
         screenshot("failure")
         raise
     finally:
-        beeper.terminate()
         (OUT / "logcat.txt").write_text(adb("logcat", "-d", "-t", "3000"))
         window._shut_down()
         print_contact_sheet()
