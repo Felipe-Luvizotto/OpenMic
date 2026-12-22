@@ -157,5 +157,37 @@ class TestAuthorizedAudio(_AuthorizationCase):
         self.bridge.begin_stream.assert_called_once()
 
 
+class TestTellingThePhone(_AuthorizationCase):
+    """The phone can't see over UDP whether it is being heard."""
+
+    def _received(self, addr):
+        return [data for to, data in self.transport.sent if to == addr]
+
+    def test_phone_unknown_after_a_restart_is_told_to_reconnect(self):
+        for sequence in range(100):
+            self._send_opus(self.phone, sequence)
+        self.assertEqual(self._received(self.phone), [p.pack_bye()] * 2)
+
+    def test_only_the_accepted_phone_gets_keepalives(self):
+        self.protocol.send_keepalive()
+        self.assertEqual(self.transport.sent, [])
+        self._pair(self.phone)
+        self.protocol.send_keepalive()
+        self.assertEqual(self._received(self.phone)[-1], p.pack_keepalive())
+
+    def test_replaced_phone_is_told_not_to_come_back(self):
+        self._pair(self.phone)
+        self.transport.sent.clear()
+        other = ("10.0.0.6", 4001)
+        self._pair(other)
+        self._send_opus(self.phone)
+        self.assertEqual(self._received(self.phone), [p.pack_bye(p.BYE_REPLACED)] * 2)
+
+    def test_closing_the_app_says_goodbye(self):
+        self._pair(self.phone)
+        self.protocol.say_goodbye()
+        self.assertEqual(self._received(self.phone)[-1], p.pack_bye())
+
+
 if __name__ == "__main__":
     unittest.main()

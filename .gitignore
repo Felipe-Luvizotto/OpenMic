@@ -16,3 +16,4 @@ desktop/build-tools/
 mobile/android/key.properties
 mobile/android/app/*.jks
 mobile/android/app/*.keystore
+desktop/openmic.ico

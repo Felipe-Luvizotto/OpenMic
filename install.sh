@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Installs the OpenMic desktop app from source, for the current user only.
+# Linux and macOS; Windows has install.ps1.
 #
 #   curl -fsSL https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.sh | bash
 #
@@ -22,12 +23,16 @@ fail() {
 # What this machine lacks, as generic names mapped to packages below.
 missing_requirements() {
     command -v git >/dev/null || echo git
-    command -v pactl >/dev/null || echo pactl
+    [ "$OS" = Darwin ] || command -v pactl >/dev/null || echo pactl
     if ! command -v "$PYTHON" >/dev/null; then
         echo python
         return
     fi
     "$PYTHON" -c 'import ensurepip, venv' 2>/dev/null || echo venv
+    if [ "$OS" = Darwin ]; then
+        [ -e /opt/homebrew/lib/libopus.dylib ] || [ -e /usr/local/lib/libopus.dylib ] || echo opus
+        return
+    fi
     "$PYTHON" - <<'PY'
 import ctypes
 for name, library in (("opus", "libopus.so.0"), ("pulse", "libpulse-simple.so.0")):
@@ -41,6 +46,11 @@ PY
 # Prints the command that installs the given requirements on this distro.
 install_command() {
     local manager="" packages="" name
+    if [ "$OS" = Darwin ]; then
+        # Installs git, Python and libopus as needed; https://brew.sh has brew.
+        echo "brew install $*"
+        return
+    fi
     for name in apt-get dnf pacman zypper; do
         if command -v "$name" >/dev/null; then
             manager="$name"
@@ -73,19 +83,26 @@ install_command() {
     esac
 }
 
-[ "$(uname -s)" = Linux ] || fail "OpenMic's desktop app only runs on Linux"
+OS="$(uname -s)"
+case "$OS" in
+    Linux | Darwin) ;;
+    *) fail "this installer is for Linux and macOS; on Windows use install.ps1" ;;
+esac
 [ "$(id -u)" -ne 0 ] || [ -n "${OPENMIC_ALLOW_ROOT:-}" ] ||
     fail "run this as your normal user, not with sudo"
 
-mapfile -t missing < <(missing_requirements)
-if [ "${#missing[@]}" -gt 0 ]; then
+# Not mapfile: macOS still ships bash 3.2.
+missing="$(missing_requirements)"
+if [ -n "$missing" ]; then
     echo "OpenMic needs a few system packages first. Run this, then try again:" >&2
     echo >&2
-    echo "    $(install_command "${missing[@]}")" >&2
+    # shellcheck disable=SC2086 # one word per requirement
+    echo "    $(install_command $missing)" >&2
     exit 1
 fi
 "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 10))' ||
-    fail "Python 3.10 or newer is required ($("$PYTHON" --version) found)"
+    fail "Python 3.10 or newer is required ($("$PYTHON" --version) found)$(
+        [ "$OS" = Darwin ] && echo '; run: brew install python')"
 
 if [ -d "$APP_DIR/.git" ]; then
     [ "$(git -C "$APP_DIR" config --local --get openmic.managed || true)" = true ] ||
@@ -113,7 +130,12 @@ ln -sf "$APP_DIR/desktop/packaging/openmic" "$BIN_DIR/openmic"
 "$VENV/bin/python" "$APP_DIR/desktop/packaging/install_launcher.py"
 
 echo
-echo "Done. Open OpenMic from the app menu, or run: openmic"
+if [ "$OS" = Darwin ]; then
+    echo "Done. Open OpenMic from the Applications folder in your home, or run: openmic"
+    echo "macOS also needs a virtual audio cable, once: brew install blackhole-2ch"
+else
+    echo "Done. Open OpenMic from the app menu, or run: openmic"
+fi
 case ":$PATH:" in
     *":$BIN_DIR:"*) ;;
     *) echo "(\`openmic\` needs $BIN_DIR on your PATH: log in again, or add it to your shell profile)" ;;

@@ -9,11 +9,11 @@ from typing import Callable, Optional
 import numpy as np
 
 from . import protocol
+from .audio_system import create_output
 from .jitter_buffer import JitterBuffer, PlayoutKind
 from .noise_suppression import NoiseSuppressor
 from .opus_codec import OpusDecoder, _OPUS_AVAILABLE
 from .pairing import PairingStore, verify_pairing
-from .pulse_output import PulseOutput
 from .stream_stats import StreamSnapshot, StreamStatsCollector
 
 _log = logging.getLogger(__name__)
@@ -22,6 +22,9 @@ _log = logging.getLogger(__name__)
 # enough to survive a brief WiFi stall, short enough that a released DHCP
 # lease can't be inherited mid-call.
 AUDIO_SOURCE_TTL = 60.0
+
+# UDP doesn't tell the phone whether anyone is listening, so tell it.
+KEEPALIVE_INTERVAL = 2.0
 
 MAX_CONCEALED_FRAMES = 5  # 100 ms
 
@@ -39,9 +42,8 @@ class AudioBridge:
     one the jitter buffer decided on.
     """
 
-    def __init__(self, sink_device_name: str):
-        self._sink_device_name = sink_device_name
-        self._output: Optional[PulseOutput] = None
+    def __init__(self):
+        self._output = None
         self._opus_decoder: Optional[OpusDecoder] = None
         self._gain: float = 1.0
         self._noise_suppressor = NoiseSuppressor(frame_size=protocol.OPUS_FRAME_SAMPLES)
@@ -62,12 +64,7 @@ class AudioBridge:
             _log.info("Opus decoder ready")
         else:
             _log.warning("Opus decoder unavailable — only raw PCM will work")
-        output = PulseOutput(
-            self._sink_device_name,
-            protocol.SAMPLE_RATE,
-            self.render,
-            on_error=self._output_failed,
-        )
+        output = create_output(protocol.SAMPLE_RATE, self.render, on_error=self._output_failed)
         output.start()
         self._output = output
 
@@ -251,6 +248,7 @@ class _MicServerProtocol(asyncio.DatagramProtocol):
         self._audio_sources: dict[tuple, float] = {}
         self._source_device_id = b""
         self._unauthorized_audio = 0
+        self._replaced: set[tuple] = set()
 
     def connection_made(self, transport):
         self.transport = transport
@@ -308,6 +306,12 @@ class _MicServerProtocol(asyncio.DatagramProtocol):
         ):
             self._audio_sources.pop(addr, None)
             self._unauthorized_audio += 1
+            # A phone that still thinks it is on air — this app restarted, or
+            # its WiFi was away for longer than the TTL — has to be told to
+            # connect again. About once a second, at 50 packets a second.
+            if self._unauthorized_audio % 50 == 1:
+                reason = protocol.BYE_REPLACED if addr in self._replaced else None
+                self.transport.sendto(protocol.pack_bye(reason), addr)
             # One line per burst, not per packet: an unauthorized sender
             # streaming 50 packets a second would otherwise flood the log.
             if self._unauthorized_audio % 100 == 1:
@@ -324,10 +328,23 @@ class _MicServerProtocol(asyncio.DatagramProtocol):
         # One microphone, one source: the phone that connected last takes
         # over. Two phones interleaving their sequence numbers would only
         # produce noise.
+        if device_id != self._source_device_id:
+            self._replaced = set(self._audio_sources) - {addr}
+            for old in self._replaced:
+                self.transport.sendto(protocol.pack_bye(protocol.BYE_REPLACED), old)
         self._audio_sources.clear()
         self._audio_sources[addr] = _time.monotonic()
         self._source_device_id = device_id
         self._bridge.begin_stream()
+
+    def send_keepalive(self) -> None:
+        for addr in self._audio_sources:
+            self.transport.sendto(protocol.pack_keepalive(), addr)
+
+    def say_goodbye(self) -> None:
+        """Tell the phone this end is going away, so it starts looking for it."""
+        for addr in self._audio_sources:
+            self.transport.sendto(protocol.pack_bye(), addr)
 
     def _handle_hello(self, addr, payload) -> None:
         # payload is (version, device_id, auth_token, name)

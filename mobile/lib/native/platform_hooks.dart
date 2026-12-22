@@ -42,10 +42,25 @@ Future<int?> minCaptureBufferBytes(int sampleRate) async {
   }
 }
 
-Future<void> _invoke(String method) async {
+/// This build's number, as given to `flutter build --build-number`.
+Future<int?> appVersionCode() async {
+  if (!Platform.isAndroid) return null;
+  try {
+    return await _nativeChannel.invokeMethod<int>('appVersionCode');
+  } on PlatformException {
+    return null;
+  } on MissingPluginException {
+    return null;
+  }
+}
+
+/// Opens [url] in the browser.
+Future<void> openUrl(String url) => _invoke('openUrl', <String, String>{'url': url});
+
+Future<void> _invoke(String method, [Object? arguments]) async {
   if (!Platform.isAndroid) return;
   try {
-    await _nativeChannel.invokeMethod(method);
+    await _nativeChannel.invokeMethod<void>(method, arguments);
   } on PlatformException {
     // Best-effort: streaming still works without these, it's just more
     // exposed to the radio idling down or the OS suspending capture.

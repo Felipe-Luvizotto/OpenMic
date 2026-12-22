@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication
 import main
 from openmic.settings import Settings
 from openmic.stream_stats import StreamSnapshot
-from openmic.virtual_mic import VirtualMicError
+from openmic.audio_system import CableMissingError, VirtualMicError
 
 DEVICE = {"device_id": "ab" * 16, "name": "Android"}
 
@@ -32,7 +32,7 @@ class TestMainWindow(unittest.TestCase):
         patchers = [
             patch("main.QSystemTrayIcon.isSystemTrayAvailable", return_value=False),
             patch("main.PairingStore"),
-            patch("main.VirtualMic"),
+            patch("main.audio_system.create_virtual_mic"),
             patch("main.ServiceAdvertiser"),
             patch("main.ServerThread"),
             patch("main.AudioBridge.start_output"),
@@ -66,6 +66,15 @@ class TestMainWindow(unittest.TestCase):
         self.window._mic_button.click()
         self.assertFalse(self.window._mic_button.isChecked())
         self.assertIn("no pactl", self.window._error_label.text())
+
+    def test_missing_cable_offers_the_download(self):
+        self.window._virtual_mic.create.side_effect = CableMissingError("none")
+        self.window._mic_button.click()
+        self.assertFalse(self.window._mic_button.isChecked())
+        self.assertFalse(self.window._cable_button.isHidden())
+        self.window._virtual_mic.create.side_effect = None
+        self.window._mic_button.click()
+        self.assertTrue(self.window._cable_button.isHidden())
 
     def test_server_error_turns_the_mic_off(self):
         self.window._mic_button.click()

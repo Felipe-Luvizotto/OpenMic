@@ -4,7 +4,9 @@ Single UDP socket, one byte packet type prefix:
   HELLO       -> announces a phone connecting, payload is the device name (UTF-8)
   AUDIO_PCM   -> sequence number (4 bytes, big-endian) + raw PCM16 mono samples
   AUDIO_OPUS  -> sequence number (4 bytes, big-endian) + Opus-encoded frame
-  BYE         -> phone disconnecting, no payload
+  BYE         -> phone disconnecting, no payload. From the desktop: "I am not
+                 listening to you", with an optional reason byte
+  KEEPALIVE   -> desktop -> phone, every 2 s while its audio is being accepted
   PAIR_CHAL   -> desktop -> phone: pairing challenge with PIN
   PAIR_RESP   -> phone -> desktop: user confirmed PIN
   PAIR_ACK    -> desktop -> phone: pairing confirmed, includes device_id + token
@@ -23,6 +25,12 @@ PAIR_CHAL = 0x04
 PAIR_RESP = 0x05
 PAIR_ACK = 0x06
 AUDIO_OPUS = 0x07  # Opus-encoded audio frame
+
+KEEPALIVE = 0x08
+
+# BYE reason: another phone took over, so reconnecting would only steal the
+# microphone back. Without a reason the phone should connect again.
+BYE_REPLACED = 0x01
 
 PROTOCOL_VERSION = 0x01
 
@@ -81,8 +89,12 @@ def pack_audio_opus(sequence: int, opus_data: bytes) -> bytes:
     return bytes([AUDIO_OPUS]) + _AUDIO_HEADER.pack(sequence) + opus_data
 
 
-def pack_bye() -> bytes:
-    return bytes([BYE])
+def pack_bye(reason: int | None = None) -> bytes:
+    return bytes([BYE]) if reason is None else bytes([BYE, reason])
+
+
+def pack_keepalive() -> bytes:
+    return bytes([KEEPALIVE])
 
 
 def pack_pair_challenge(pin: str) -> bytes:

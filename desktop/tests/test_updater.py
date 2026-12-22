@@ -29,7 +29,7 @@ class TestUpdater(unittest.TestCase):
         git(self.published, "init", "--quiet", "-b", "main")
         self._publish("desktop/main.py", "v1")
         git(Path(tmp.name), "clone", "--quiet", "--depth", "1",
-            f"file://{self.published}", str(self.installed))
+            self.published.as_uri(), str(self.installed))
 
     def _publish(self, name: str, content: str) -> None:
         path = self.published / name

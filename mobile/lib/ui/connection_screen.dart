@@ -11,11 +11,13 @@ import 'package:record/record.dart';
 import '../audio/opus_framer.dart';
 import '../audio/vu_level.dart';
 import '../l10n/strings.dart';
+import '../link_monitor.dart';
 import '../models/connection_status.dart';
 import '../native/platform_hooks.dart';
 import '../protocol.dart';
 import '../storage/credentials_store.dart';
 import '../storage/settings_store.dart';
+import '../update_check.dart';
 import 'connection_body.dart';
 import 'quality_selector.dart';
 
@@ -57,7 +59,19 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   int _reconnectAttempt = 0;
   static const int _maxReconnectAttempts = 5;
   static const Duration _baseReconnectDelay = Duration(seconds: 1);
+  // A session that had been working is worth much more patience than one that
+  // never connected: the computer may be restarting, or the router.
+  static const Duration _keepLookingFor = Duration(minutes: 30);
+  static const Duration _maxLostDelay = Duration(seconds: 5);
+  DateTime? _lostAt;
   Timer? _reconnectTimer;
+  final LinkMonitor _link = LinkMonitor();
+  Timer? _linkTimer;
+  // Name of the computer picked from the list, to follow it if its address
+  // changes. Null when the address was typed.
+  String? _computerName;
+  bool _awake = false;
+  bool _updateAvailable = false;
   bool _userInitiatedDisconnect = false;
   // Which connect attempt is current. One that was cancelled keeps waiting
   // for its reply in the background, and must not touch the next one.
@@ -85,13 +99,35 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     _loadStoredCredentials();
     _loadBitrate();
     _initOpusEncoder();
+    _checkForUpdate();
+  }
+
+  Future<void> _checkForUpdate() async {
+    final bool available = await updateAvailable();
+    if (mounted && available) setState(() => _updateAvailable = true);
+  }
+
+  /// Keeps the radio, the processor and the microphone usable with the screen
+  /// off. Started once per session: Android refuses to start a microphone
+  /// service from the background, which is where reconnecting often happens.
+  Future<void> _stayAwake() async {
+    if (_awake) return;
+    _awake = true;
+    await acquireWifiLock();
+    await startForegroundService();
+  }
+
+  Future<void> _letSleep() async {
+    _awake = false;
+    await releaseWifiLock();
+    await stopForegroundService();
   }
 
   @override
   void dispose() {
+    _reconnectTimer?.cancel();
     _disconnect();
-    unawaited(releaseWifiLock());
-    unawaited(stopForegroundService());
+    unawaited(_letSleep());
     _discoverySubscription?.cancel();
     _discovery?.stop();
     _ipController.dispose();
@@ -137,6 +173,14 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     if (host == null) return;
     _ipController.text = host;
     _portController.text = service.port.toString();
+    _computerName = service.name;
+    _lostAt = null;
+    _connect();
+  }
+
+  void _connectManually() {
+    _computerName = null;
+    _lostAt = null;
     _connect();
   }
 
@@ -246,8 +290,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     // allowed again.
     _userInitiatedDisconnect = false;
     final int attempt = ++_attempt;
-    await acquireWifiLock();
-    await startForegroundService();
+    await _stayAwake();
 
     setState(() {
       _status = ConnectionStatus.connecting;
@@ -261,6 +304,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         _status = ConnectionStatus.error;
         _errorMessage = Strings.tr('mic_permission_denied');
       });
+      unawaited(_letSleep());
       return;
     }
 
@@ -276,6 +320,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
       _socketSubscription = _socket!.listen((RawSocketEvent event) {
         if (event == RawSocketEvent.read) {
           final Datagram? d = _socket!.receive();
+          if (d != null && _handleServerNotice(d)) return;
           if (d != null && _pendingResponse != null && !_pendingResponse!.isCompleted) {
             _pendingResponse!.complete(d);
           }
@@ -343,6 +388,32 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         _scheduleReconnect();
       }
     }
+  }
+
+  /// Handles what the desktop sends on its own initiative, as opposed to in
+  /// reply to the handshake. Returns whether [datagram] was one of those.
+  bool _handleServerNotice(Datagram datagram) {
+    if (datagram.data.isEmpty) return false;
+    final int type = datagram.data[0];
+    if (type != Protocol.bye && type != Protocol.keepAlive) return false;
+    if (datagram.address != _serverAddress || _status != ConnectionStatus.streaming) return true;
+    if (type == Protocol.keepAlive) {
+      _link.onKeepAlive();
+    } else if (Protocol.unpack(datagram.data)['reason'] == Protocol.byeReplaced) {
+      unawaited(_stopReplaced());
+    } else {
+      unawaited(_handleConnectionLost());
+    }
+    return true;
+  }
+
+  Future<void> _stopReplaced() async {
+    await _disconnectByUser();
+    if (!mounted) return;
+    setState(() {
+      _status = ConnectionStatus.error;
+      _errorMessage = Strings.tr('replaced');
+    });
   }
 
   Future<Datagram?> _awaitResponse() {
@@ -451,6 +522,11 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         // NoiseSuppressor effect / iOS voice processing) when the device
         // supports it. No-op otherwise — never throws.
         noiseSuppress: true,
+        // The default pauses for good as soon as anything else on the phone
+        // makes a sound. iOS does stop recording for calls: resume after.
+        audioInterruption: Platform.isIOS
+            ? AudioInterruptionMode.pauseResume
+            : AudioInterruptionMode.none,
         streamBufferSize: captureBuffer,
       ),
     );
@@ -459,6 +535,14 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         _audioSubscription = stream.listen(useOpus ? _onAudioChunkOpus : _onAudioChunk);
         setState(() {
           _status = ConnectionStatus.streaming;
+        });
+        _lostAt = null;
+        _link.start();
+        _linkTimer?.cancel();
+        _linkTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+          if (_status == ConnectionStatus.streaming && _link.isLost) {
+            unawaited(_handleConnectionLost());
+          }
         });
       }
     }).catchError((Object error) {
@@ -481,6 +565,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     final SimpleOpusEncoder? encoder = _opusEncoder;
     if (socket == null || address == null || encoder == null) return;
 
+    _link.onAudio();
     _level.value = _vuTracker.add(pcmChunk);
 
     final int maxFrameBytes = Protocol.maxFrameBytesFor(_bitrate);
@@ -508,6 +593,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     final InternetAddress? address = _serverAddress;
     if (socket == null || address == null) return;
 
+    _link.onAudio();
     _level.value = _vuTracker.add(chunk);
 
     try {
@@ -524,6 +610,9 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   // ------------------------------------------------------------- reconnect
 
   Future<void> _handleConnectionLost() async {
+    _lostAt = DateTime.now();
+    // Right away, so that nothing else reports the same loss meanwhile.
+    setState(() => _status = ConnectionStatus.reconnecting);
     await _disconnect();
     if (!_userInitiatedDisconnect) {
       _scheduleReconnect();
@@ -531,32 +620,43 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   }
 
   void _scheduleReconnect() {
-    if (_reconnectAttempt >= _maxReconnectAttempts) {
+    final DateTime? lostAt = _lostAt;
+    final bool giveUp = lostAt != null
+        ? DateTime.now().difference(lostAt) > _keepLookingFor
+        : _reconnectAttempt >= _maxReconnectAttempts;
+    if (giveUp) {
       setState(() {
         _status = ConnectionStatus.error;
         _errorMessage = Strings.tr('reconnect_gave_up');
       });
-      unawaited(releaseWifiLock());
-      unawaited(stopForegroundService());
+      unawaited(_letSleep());
       return;
     }
 
     _reconnectAttempt++;
-    final Duration delay = _baseReconnectDelay * (1 << (_reconnectAttempt - 1));
-    final Duration cappedDelay =
-        delay > const Duration(seconds: 30) ? const Duration(seconds: 30) : delay;
+    // Clamped before shifting: a long outage takes hundreds of attempts.
+    final Duration delay = _baseReconnectDelay * (1 << (_reconnectAttempt - 1).clamp(0, 5));
+    final Duration maxDelay = lostAt != null ? _maxLostDelay : const Duration(seconds: 30);
+    final Duration cappedDelay = delay > maxDelay ? maxDelay : delay;
 
     setState(() {
       _status = ConnectionStatus.reconnecting;
-      _errorMessage = Strings.tr('reconnecting_attempt', <String, Object?>{
-        'attempt': _reconnectAttempt,
-        'max': _maxReconnectAttempts,
-      });
+      _errorMessage = lostAt != null
+          ? Strings.tr('reconnecting_lost')
+          : Strings.tr('reconnecting_attempt', <String, Object?>{
+              'attempt': _reconnectAttempt,
+              'max': _maxReconnectAttempts,
+            });
     });
 
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(cappedDelay, () {
       if (mounted && !_userInitiatedDisconnect) {
+        final BonsoirService? computer = _foundDevices[_computerName];
+        if (computer?.hostAddress != null) {
+          _ipController.text = computer!.hostAddress!;
+          _portController.text = computer.port.toString();
+        }
         _connect();
       }
     });
@@ -567,6 +667,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   /// job, because this runs on both user-initiated disconnects and the
   /// internal reconnect path.
   Future<void> _disconnect() async {
+    _linkTimer?.cancel();
+    _linkTimer = null;
     await _audioSubscription?.cancel();
     _audioSubscription = null;
     _framer.clear();
@@ -601,9 +703,9 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _reconnectAttempt = 0;
+    _lostAt = null;
     await _disconnect();
-    await releaseWifiLock();
-    await stopForegroundService();
+    await _letSleep();
   }
 
   String _deviceName() => Platform.isIOS ? 'iPhone' : 'Android';
@@ -641,9 +743,10 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         bitrate: _bitrate,
         level: _level,
         onConnectDiscovered: _connectToDiscovered,
-        onConnectManual: _connect,
+        onConnectManual: _connectManually,
         onStop: _disconnectByUser,
         onBitrateChanged: _onBitrateChanged,
+        onUpdate: _updateAvailable ? () => openUrl(apkUrl) : null,
       ),
     );
   }

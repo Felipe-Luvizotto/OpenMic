@@ -23,7 +23,9 @@ case "${1:-}" in
         rm -f "$HOME/.local/bin/openmic" \
             "$HOME/.local/share/applications/openmic.desktop" \
             "$HOME/.config/autostart/openmic.desktop" \
-            "$HOME/.local/share/icons/openmic.png"
+            "$HOME/.local/share/icons/openmic.png" \
+            "$HOME/Library/LaunchAgents/dev.openmic.desktop.plist"
+        [ "$(uname -s)" != Darwin ] || rm -rf "$HOME/Applications/OpenMic.app"
         cd /
         rm -rf "${APP_DIR:?}"
         echo "OpenMic removed. Settings and paired phones are still in ~/.config/openmic."

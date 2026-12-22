@@ -14,10 +14,11 @@ Every packet starts with a 1-byte type tag.
 | `HELLO`     | 0x01  | v1 unpaired: `[0x01 0x01] + UTF-8 device name`<br>v1 paired: `[0x01 0x01] + device_id (16B) + auth_token (16B) + UTF-8 device name`<br>v0: UTF-8 device name (no version) |
 | `AUDIO`     | 0x02  | 4-byte big-endian sequence number + raw PCM16 mono samples (legacy) |
 | `AUDIO_OPUS`| 0x07  | 4-byte big-endian sequence number + Opus-encoded frame |
-| `BYE`       | 0x03  | (empty) |
+| `BYE`       | 0x03  | (empty); from the desktop, optionally a reason byte: `0x01` = another phone took over |
 | `PAIR_CHAL` | 0x04  | 6-digit PIN (ASCII) |
 | `PAIR_RESP` | 0x05  | the same 6-digit PIN, echoed back (ASCII) |
 | `PAIR_ACK`  | 0x06  | device_id (16B) + auth_token (16B) |
+| `KEEPALIVE` | 0x08  | (empty), desktop → phone |
 
 ## Opus audio encoding
 
@@ -123,11 +124,14 @@ The phone stores its `device_id`/`auth_token` in the platform keystore/keychain 
 
 ## Desktop side
 
-The desktop app creates a virtual microphone via PipeWire's PulseAudio compatibility layer:
+On Linux the app creates a virtual microphone via PipeWire's PulseAudio compatibility layer:
 
 1. `module-null-sink` named `OpenMicSink` — the app writes decoded PCM into this sink.
 2. `module-remap-source` named `OpenMic_Microphone`, mastered from `OpenMicSink.monitor` —
    this is what shows up as a selectable microphone in other apps (Discord, browser, etc).
+
+Windows and macOS only let a signed driver create audio devices, so there the app plays into
+an installed virtual cable (VB-CABLE or BlackHole) and the cable's other end is the microphone.
 
 Received frames pass through the jitter buffer, then the decoder, then optional noise
 suppression, then a gain stage, before being written to the sink.
@@ -142,8 +146,20 @@ For paired HELLO detection: if the packet has ≥34 bytes after the version byte
 
 ## Reconnect
 
-The mobile app implements exponential backoff reconnection (1s → 2s → 4s → 8s → 16s, capped at 30s)
-with a maximum of 5 attempts. User-initiated disconnects cancel reconnection. Credentials from
+UDP gives no feedback, so each side says how things are:
+
+- While it accepts a phone's audio, the desktop sends `KEEPALIVE` every 2 s. A phone that has
+  received at least one and then none for 7 s considers the session lost. Phones never expect
+  them from a desktop that has sent none, so older desktops keep working.
+- A desktop that is closing, or that receives audio from an address it hasn't authorized (it
+  was restarted, or the phone was away longer than the 60 s authorization), answers `BYE`,
+  about once a second. The phone reconnects. `BYE` with reason `0x01` means another phone took
+  over: the phone stops instead, or the two would keep stealing the microphone back.
+- The phone also reconnects if its own recorder delivers nothing for 5 s.
+
+A session that had been working is retried for 30 minutes, at most 5 s apart, following the
+computer to a new address if it was picked from the list. A connection that never worked is
+retried with exponential backoff (1s → 2s → 4s → 8s → 16s) and a maximum of 5 attempts. User-initiated disconnects cancel reconnection. Credentials from
 a successful pairing are reused automatically on reconnect.
 
 ## Not yet decided / open questions
@@ -155,5 +171,3 @@ a successful pairing are reused automatically on reconnect.
   in the `HELLO` reply would fix it.
 - No forward error correction. Opus supports in-band FEC, which would recover isolated
   losses better than concealment does.
-- The phone can't tell that the desktop went away without a `BYE`: UDP gives no feedback, so
-  it keeps showing "on air". A periodic keep-alive from the desktop would fix it.

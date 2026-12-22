@@ -5,8 +5,9 @@ name: Release
 # Apple Developer account), and ios-build-check.yml already compiles it on
 # every change, so releases don't wait for a macOS runner.
 #
-# Desktop installs made by install.sh don't need any of this: they update
-# straight from the main branch.
+# Day-to-day updates don't need any of this: desktop installs made by
+# install.sh/install.ps1 update straight from main, and publish-android.yml
+# publishes the APK on every mobile change.
 on:
   push:
     tags:
@@ -21,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the build number is the number of commits
 
       - uses: actions/setup-java@v4
         with:
@@ -48,7 +51,7 @@ jobs:
         run: flutter pub get
 
       - working-directory: mobile
-        run: flutter build apk --release
+        run: flutter build apk --release --build-number="$(git rev-list --count HEAD)"
 
       - uses: actions/upload-artifact@v4
         with:

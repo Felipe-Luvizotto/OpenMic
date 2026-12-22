@@ -33,7 +33,7 @@ class _FakeDecoder:
 
 class _BridgeCase(unittest.TestCase):
     def setUp(self):
-        self.bridge = AudioBridge(sink_device_name="test")
+        self.bridge = AudioBridge()
         # The suppressor rewrites samples, which would obscure exactly what
         # came out of the codec path.
         self.bridge.noise_suppression_enabled = False

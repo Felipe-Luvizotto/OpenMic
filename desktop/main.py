@@ -3,13 +3,14 @@
 import asyncio
 import logging
 import os
+import subprocess
 import sys
 import threading
 from enum import Enum
 from typing import Optional
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QLocale, QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -30,15 +31,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from openmic import __version__, desktop_entry, theme, updater
+from openmic import __version__, audio_system, desktop_entry, theme, updater
+from openmic.audio_system import CableMissingError, VirtualMicError
 from openmic.discovery import ServiceAdvertiser
-from openmic.i18n import tr
+from openmic.i18n import detect_language, set_language, tr
 from openmic.net_ifaces import get_local_ips
 from openmic.pairing import PairingStore
-from openmic.server import AudioBridge, run_server
+from openmic.server import KEEPALIVE_INTERVAL, AudioBridge, run_server
 from openmic.settings import Settings
 from openmic.stream_stats import StreamSnapshot
-from openmic.virtual_mic import VirtualMic, VirtualMicError
 from openmic.widgets import LevelMeter, MicButton, Switch
 
 STATS_REFRESH_MS = 1000
@@ -86,7 +87,9 @@ class ServerThread(threading.Thread):
         self._transport = None
 
     def run(self) -> None:
-        self._loop = asyncio.new_event_loop()
+        # The default loop on Windows stops receiving for good once a phone
+        # that went away makes the system report "port unreachable".
+        self._loop = asyncio.SelectorEventLoop()
         asyncio.set_event_loop(self._loop)
 
         def on_hello(addr, name, version, device_id, auth_token):
@@ -115,12 +118,14 @@ class ServerThread(threading.Thread):
             )
             _log.info("Listening on %s:%d (UDP)", self._host, self._port)
             self._signals.log_message.emit(tr("log_listening", host=self._host, port=self._port))
+            self._loop.create_task(self._keep_alive())
             self._loop.run_forever()
         except OSError as exc:
             _log.error("Failed to start server: %s", exc)
             self._signals.error_message.emit(tr("error_server", error=exc))
         finally:
             if self._transport is not None:
+                self._transport.get_protocol().say_goodbye()
                 self._transport.close()
                 # transport.close() only *schedules* the underlying socket's
                 # real close via call_soon; run_forever() already returned
@@ -128,8 +133,15 @@ class ServerThread(threading.Thread):
                 # scheduled callback never runs and loop.close() below never
                 # releases the fd — the next start then fails to rebind with
                 # "Address already in use".
+                for task in asyncio.all_tasks(self._loop):
+                    task.cancel()
                 self._loop.run_until_complete(asyncio.sleep(0))
             self._loop.close()
+
+    async def _keep_alive(self) -> None:
+        while True:
+            await asyncio.sleep(KEEPALIVE_INTERVAL)
+            self._transport.get_protocol().send_keepalive()
 
     def stop(self) -> None:
         if self._loop is not None:
@@ -153,8 +165,8 @@ class MainWindow(QWidget):
         self.resize(420, 500)
 
         self._settings = Settings.load()
-        self._virtual_mic = VirtualMic()
-        self._bridge = AudioBridge(sink_device_name="OpenMicSink")
+        self._virtual_mic = audio_system.create_virtual_mic()
+        self._bridge = AudioBridge()
         self._advertiser = ServiceAdvertiser()
         # Shared with the server: with a copy each, removing a device here
         # would leave the running server still trusting it.
@@ -267,6 +279,10 @@ class MainWindow(QWidget):
         self._hint_label = self._label(role="muted", centered=True)
         self._hint_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self._error_label = self._label(role="error", centered=True)
+        self._cable_button = QPushButton(tr("get_cable"))
+        self._cable_button.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl(audio_system.DOWNLOAD_URL))
+        )
         self._meter = LevelMeter(self._theme)
         self._quality_label = self._label(role="muted", centered=True)
         for widget in (
@@ -274,6 +290,7 @@ class MainWindow(QWidget):
             self._pin_label,
             self._hint_label,
             self._error_label,
+            self._cable_button,
             self._meter,
             self._quality_label,
         ):
@@ -402,7 +419,7 @@ class MainWindow(QWidget):
             hint = tr("status_stalled_hint")
         else:
             title = tr("status_connected", name=self._device_name)
-            hint = tr("status_connected_hint")
+            hint = tr("status_connected_hint", mic=self._virtual_mic.name)
 
         self._status_label.setText(title)
         self._hint_label.setText(hint)
@@ -411,6 +428,7 @@ class MainWindow(QWidget):
         self._pin_label.setVisible(bool(pin))
         self._error_label.setText(self._error)
         self._error_label.setVisible(bool(self._error))
+        self._cable_button.setVisible(False)
         self._meter.setVisible(self._state is State.CONNECTED)
         self._quality_label.setVisible(self._state is State.CONNECTED)
         self._mic_button.setChecked(on)
@@ -443,6 +461,10 @@ class MainWindow(QWidget):
         try:
             self._virtual_mic.create()
             _log.info("Virtual microphone created")
+        except CableMissingError:
+            self._fail(tr("error_no_cable"))
+            self._cable_button.setVisible(True)
+            return
         except (VirtualMicError, OSError) as exc:  # OSError: pactl isn't installed
             _log.error("Failed to create virtual mic: %s", exc)
             self._fail(tr("error_virtual_mic", error=exc))
@@ -713,18 +735,37 @@ class MainWindow(QWidget):
         super().closeEvent(event)
 
 
+def _restart() -> None:
+    command = [sys.executable, os.path.abspath(__file__)]
+    if sys.platform == "win32":
+        # execv there starts a detached copy with a mangled command line.
+        subprocess.Popen(command)
+        return
+    os.execv(sys.executable, command)
+
+
 def main() -> None:
+    if not audio_system.IS_LINUX and "OPENMIC_LANG" not in os.environ:
+        # Apps opened from the menu get no locale variables on these systems.
+        set_language(detect_language({"LANG": QLocale.system().uiLanguages()[0]}))
+    if sys.platform == "win32":
+        import ctypes
+
+        # Otherwise the taskbar shows this as Python, with Python's icon.
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("OpenMic")
     app = QApplication(sys.argv)
     app.setStyle("Fusion")  # the stylesheet needs a base that honours it fully
     app.setWindowIcon(QIcon(str(desktop_entry.ICON_PATH)))
     app.setDesktopFileName("openmic")
-    desktop_entry.install_launcher_entry()
+    if audio_system.IS_LINUX:
+        # Elsewhere the installer does it, once: it is slow on Windows.
+        desktop_entry.install_launcher_entry()
     window = MainWindow()
     window.show()
     window.resume()
     code = app.exec()
     if window.restart_requested:
-        os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)])
+        _restart()
     sys.exit(code)
 
 

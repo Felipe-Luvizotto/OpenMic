@@ -28,7 +28,7 @@ def tone_frames(count: int) -> list[bytes]:
 class TestOpusRoundTrip(unittest.TestCase):
     def setUp(self):
         self.encoder = OpusEncoder()
-        self.bridge = AudioBridge(sink_device_name="test")
+        self.bridge = AudioBridge()
         self.bridge.noise_suppression_enabled = False
         self.bridge._opus_decoder = OpusDecoder()
 

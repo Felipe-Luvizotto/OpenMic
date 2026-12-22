@@ -15,6 +15,8 @@ from pathlib import Path
 CHECKOUT = Path(__file__).resolve().parent.parent.parent
 _REQUIREMENTS = "desktop/requirements.txt"
 _TIMEOUT = 60
+# Windows would flash a console for each command.
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _PIP_TIMEOUT = 600
 
 
@@ -24,7 +26,9 @@ class UpdateError(RuntimeError):
 
 def _run(command: list[str], timeout: int) -> str:
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=timeout, creationflags=_NO_WINDOW
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise UpdateError(str(exc)) from exc
     if result.returncode != 0:

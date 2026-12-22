@@ -24,6 +24,7 @@ class ConnectionBody extends StatelessWidget {
     required this.onConnectManual,
     required this.onStop,
     required this.onBitrateChanged,
+    this.onUpdate,
   });
 
   final Iterable<BonsoirService> foundDevices;
@@ -37,6 +38,9 @@ class ConnectionBody extends StatelessWidget {
   final VoidCallback onConnectManual;
   final VoidCallback onStop;
   final ValueChanged<int> onBitrateChanged;
+
+  /// Set when a newer version is available to download.
+  final VoidCallback? onUpdate;
 
   bool get _canConnect =>
       status == ConnectionStatus.disconnected || status == ConnectionStatus.error;
@@ -75,6 +79,14 @@ class ConnectionBody extends StatelessWidget {
               _manualEntry(),
               const SizedBox(height: 20),
               QualitySelector(bitrate: bitrate, onChanged: onBitrateChanged),
+              if (onUpdate != null) ...<Widget>[
+                const SizedBox(height: 20),
+                OutlinedButton.icon(
+                  onPressed: onUpdate,
+                  icon: const Icon(Icons.download),
+                  label: Text(Strings.tr('update_available')),
+                ),
+              ],
             ],
           ],
         ),

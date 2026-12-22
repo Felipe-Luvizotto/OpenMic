@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 
 /**
@@ -22,6 +23,8 @@ class StreamingForegroundService : Service() {
         private const val NOTIFICATION_ID = 1
     }
 
+    private var wakeLock: PowerManager.WakeLock? = null
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -29,7 +32,28 @@ class StreamingForegroundService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
-        return START_STICKY
+        holdWakeLock()
+        // Not sticky: the stream lives in the activity, so a service brought
+        // back on its own would have nothing to send.
+        return START_NOT_STICKY
+    }
+
+    /**
+     * Recording keeps the processor awake by itself, but between losing the
+     * computer and finding it again nothing records, and with the screen off
+     * the reconnect timers would simply stop.
+     */
+    private fun holdWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val powerManager = getSystemService(PowerManager::class.java)
+        wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OpenMic:streaming")
+            .apply { acquire() }
+    }
+
+    override fun onDestroy() {
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+        super.onDestroy()
     }
 
     private fun buildNotification(): Notification {
