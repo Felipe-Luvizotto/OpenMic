@@ -10,6 +10,7 @@ import 'package:record/record.dart';
 
 import '../audio/mic_gain.dart';
 import '../audio/opus_framer.dart';
+import '../audio/packet_repeater.dart';
 import '../audio/vu_level.dart';
 import '../l10n/strings.dart';
 import '../link_monitor.dart';
@@ -52,6 +53,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   InternetAddress? _serverAddress;
   int _serverPort = 45820;
   int _sequence = 0;
+  final PacketRepeater _repeater = PacketRepeater();
 
   ConnectionStatus _status = ConnectionStatus.disconnected;
   String? _errorMessage;
@@ -524,6 +526,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
 
   Future<void> _startStreaming() async {
     _sequence = 0;
+    _repeater.clear();
     _reconnectAttempt = 0;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -604,7 +607,9 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     );
     for (final Uint8List frame in frames) {
       try {
-        socket.send(Protocol.packAudioOpus(_sequence, frame), address, _serverPort);
+        for (final Uint8List packet in _repeater.add(Protocol.packAudioOpus(_sequence, frame))) {
+          socket.send(packet, address, _serverPort);
+        }
         _sequence = (_sequence + 1) & 0xFFFFFFFF;
       } on SocketException {
         // Network lost — trigger reconnect. Codec errors must NOT take this
