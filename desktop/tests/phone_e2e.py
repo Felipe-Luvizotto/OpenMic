@@ -7,6 +7,7 @@ records from PulseAudio, and the APK installed — see phone-test.yml.
     python tests/phone_e2e.py OUTPUT_DIR
 """
 
+import base64
 import os
 import re
 import subprocess
@@ -21,6 +22,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from PySide6.QtCore import QBuffer, QIODevice, Qt
+from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
 RATE = 48000
@@ -153,6 +156,27 @@ def stay_audible(seconds: float) -> None:
     log(f"  never quiet (worst 5 s: {fewest} of about 50 slices)")
 
 
+def print_contact_sheet() -> None:
+    """All screenshots side by side, in the log, for reading without a download."""
+    height = 640
+    images = [QImage(str(path)) for path in sorted(OUT.glob("*.png"))]
+    images = [i.scaledToHeight(height, Qt.SmoothTransformation) for i in images if not i.isNull()]
+    sheet = QImage(sum(i.width() + 8 for i in images), height, QImage.Format_RGB32)
+    sheet.fill(Qt.gray)
+    painter = QPainter(sheet)
+    x = 0
+    for image in images:
+        painter.drawImage(x, 0, image)
+        x += image.width() + 8
+    painter.end()
+    buffer = QBuffer()
+    buffer.open(QIODevice.WriteOnly)
+    sheet.save(buffer, "JPG", 80)
+    encoded = base64.b64encode(buffer.data().data()).decode()
+    for start in range(0, len(encoded), 4000):
+        print("SHEET " + encoded[start : start + 4000])
+
+
 def main() -> None:
     home = Path(tempfile.mkdtemp())
     os.environ["HOME"] = str(home)  # keep away from real settings and pairings
@@ -192,7 +216,8 @@ def main() -> None:
         phone.tap("^Confirm$")
         phone.wait_text("On air")
         log(f"  desktop says: {window._status_label.text()}")
-        log("  recording: " + pactl("list", "source-outputs", "short").strip())
+        recorders = pactl("list", "source-outputs", "short").strip()
+        log(f"  recording from the computer: {recorders or 'nothing!'}")
         wait_for_beeps(30)
         screenshot("on-air")
 
@@ -240,6 +265,7 @@ def main() -> None:
         beeper.terminate()
         (OUT / "logcat.txt").write_text(adb("logcat", "-d", "-t", "3000"))
         window._shut_down()
+        print_contact_sheet()
 
 
 if __name__ == "__main__":

@@ -49,6 +49,10 @@ jobs:
       - name: Set up audio
         run: |
           pulseaudio --start --exit-idle-time=-1
+          # The emulator brings its own libpulse, which doesn't find the
+          # server by itself.
+          pactl load-module module-native-protocol-unix auth-anonymous=1 socket=/tmp/pulse.sock
+          echo "PULSE_SERVER=unix:/tmp/pulse.sock" >> "$GITHUB_ENV"
           pactl load-module module-null-sink sink_name=Speakers
           pactl load-module module-null-sink sink_name=PhoneMic
           pactl set-default-sink Speakers
