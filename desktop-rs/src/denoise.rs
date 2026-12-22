@@ -73,14 +73,14 @@ pub struct Denoiser {
     waiting: Vec<f32>,
 }
 
-impl Default for Denoiser {
-    fn default() -> Self {
-        let model = Full::load().map_or_else(|| Model::Small(DenoiseState::new()), Model::Full);
+impl Denoiser {
+    /// `voice_only` asks for the full model; the small one is gentler.
+    pub fn new(voice_only: bool) -> Self {
+        let full = if voice_only { Full::load() } else { None };
+        let model = full.map_or_else(|| Model::Small(DenoiseState::new()), Model::Full);
         Self { model, waiting: Vec::with_capacity(STEP * 4) }
     }
-}
 
-impl Denoiser {
     pub fn is_full(&self) -> bool {
         matches!(self.model, Model::Full(_))
     }

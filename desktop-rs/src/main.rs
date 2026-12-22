@@ -1,19 +1,44 @@
-//! OpenMic without a window: `openmic --headless`. The window comes next.
-use openmic::{audio::Output, bridge::Bridge, server::Server, store};
-use std::sync::{mpsc, atomic::Ordering::Relaxed, Arc, Mutex};
+//! OpenMic: the phone as this computer's microphone.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
-fn main() -> Result<(), String> {
-    let settings = store::Settings::load();
-    let bridge = Arc::new(Bridge::default());
-    bridge.set_gain(settings.gain_percent);
-    bridge.denoise.store(settings.noise_suppression, Relaxed);
-    let pairings = Arc::new(Mutex::new(store::Pairings::open(store::config_dir().join("phones.json"))));
-    let (lost, wait) = mpsc::channel();
-    let _output = Output::start(bridge.clone(), move |error| {
-        let _ = lost.send(error);
-    })?;
-    let _server = Server::start(settings.port, bridge, pairings, |event| println!("{event:?}"))
-        .map_err(|error| error.to_string())?;
-    println!("Listening on port {}", settings.port);
-    Err(wait.recv().unwrap_or_default())
+mod app;
+
+use std::net::{Ipv4Addr, UdpSocket};
+use std::time::Duration;
+
+/// Held by the copy that is running; a message here brings its window back.
+const DOORBELL: (Ipv4Addr, u16) = (Ipv4Addr::LOCALHOST, 45_821);
+
+fn ring() -> bool {
+    let Ok(socket) = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)) else { return false };
+    let _ = socket.set_read_timeout(Some(Duration::from_millis(500)));
+    let mut answer = [0; 16];
+    socket.send_to(b"openmic-show", DOORBELL).is_ok()
+        && socket.recv(&mut answer).is_ok_and(|size| &answer[..size] == b"openmic-ok")
+}
+
+fn answer_the_door(socket: UdpSocket) {
+    std::thread::spawn(move || {
+        let mut message = [0; 32];
+        loop {
+            match socket.recv_from(&mut message) {
+                Ok((size, from)) if &message[..size] == b"openmic-show" => {
+                    let _ = socket.send_to(b"openmic-ok", from);
+                    app::later(app::App::show);
+                }
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(200)),
+            }
+        }
+    });
+}
+
+fn main() -> Result<(), slint::PlatformError> {
+    match UdpSocket::bind(DOORBELL) {
+        Ok(socket) => answer_the_door(socket),
+        Err(_) if ring() => return Ok(()),
+        Err(_) => {} // some other program has the port: do without
+    }
+    let hidden = std::env::args().any(|argument| argument == "--hidden");
+    app::run(hidden)
 }

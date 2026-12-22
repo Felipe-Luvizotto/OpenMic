@@ -13,6 +13,8 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 
 const SINK: &str = "OpenMicSink";
+/// Only Windows and macOS need a virtual cable.
+pub const CABLE_URL: &str = "";
 pub const MICROPHONE: &str = "OpenMic_Microphone";
 /// Below some 20 ms a busy computer starts to skip.
 const LATENCY_MS: u32 = 20;

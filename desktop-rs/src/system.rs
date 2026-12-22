@@ -1,0 +1,171 @@
+//! This computer: its addresses, language, and what starts with it.
+
+use std::net::Ipv4Addr;
+use std::path::PathBuf;
+use std::process::Command;
+
+/// Networks that exist only inside this computer; no phone can reach them.
+const VIRTUAL: [&str; 21] = [
+    "docker", "br-", "veth", "virbr", "vmnet", "podman", "tun", "tap", "virtual", "vmware",
+    "hyper-v", "vethernet", "wsl", "wireguard", "tailscale", "zerotier", "bluetooth", "utun",
+    "bridge", "awdl", "llw",
+];
+
+/// Where the phone can reach this computer, the likeliest first: WiFi, then
+/// the network used for the internet.
+pub fn addresses() -> Vec<Ipv4Addr> {
+    let internet = internet_address();
+    let mut found: Vec<(bool, bool, Ipv4Addr)> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|interface| {
+            let name = interface.name.to_lowercase();
+            let std::net::IpAddr::V4(address) = interface.ip() else { return None };
+            let reachable = !address.is_loopback()
+                && !address.is_link_local()
+                && !VIRTUAL.iter().any(|word| name.starts_with(word));
+            let wifi = name.starts_with("wl") || name.contains("wi-fi");
+            reachable.then_some((!wifi, Some(address) != internet, address))
+        })
+        .collect();
+    found.sort();
+    found.dedup();
+    if found.is_empty() {
+        return internet.into_iter().collect();
+    }
+    found.into_iter().map(|(_, _, address)| address).collect()
+}
+
+fn internet_address() -> Option<Ipv4Addr> {
+    let probe = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    probe.connect("8.8.8.8:80").ok()?; // UDP: nothing is sent
+    match probe.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(address) => Some(address),
+        std::net::IpAddr::V6(_) => None,
+    }
+}
+
+pub fn speaks_portuguese() -> bool {
+    ["OPENMIC_LANG", "LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"]
+        .iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .map(|value| value.to_lowercase())
+        .find(|value| value.starts_with("pt") || value.starts_with("en"))
+        .is_some_and(|value| value.starts_with("pt"))
+}
+
+pub fn open_link(url: &str) {
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("rundll32");
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    } else {
+        Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" })
+    };
+    if let Err(error) = command.arg(url).spawn() {
+        eprintln!("Could not open {url}: {error}");
+    }
+}
+
+/// Whether there is somewhere to show a tray icon. Without one, a hidden
+/// window could never be brought back.
+#[cfg(target_os = "linux")]
+pub fn has_tray() -> bool {
+    let ask = || -> zbus::Result<bool> {
+        let bus = zbus::blocking::Connection::session()?;
+        let watcher = "org.kde.StatusNotifierWatcher";
+        let proxy = zbus::blocking::Proxy::new(&bus, watcher, "/StatusNotifierWatcher", watcher)?;
+        proxy.get_property("IsStatusNotifierHostRegistered")
+    };
+    ask().unwrap_or(false)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn has_tray() -> bool {
+    true
+}
+
+fn home() -> PathBuf {
+    std::env::var_os("HOME").unwrap_or_default().into()
+}
+
+/// The file that opens this program again. Inside an AppImage, the program
+/// itself is on a disk that vanishes when it closes.
+fn program() -> PathBuf {
+    std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_exe().ok())
+        .unwrap_or_else(|| "openmic".into())
+}
+
+#[cfg(target_os = "linux")]
+mod startup {
+    use super::{home, program};
+    use std::path::PathBuf;
+
+    fn autostart() -> PathBuf {
+        home().join(".config/autostart/openmic.desktop")
+    }
+
+    fn icon() -> PathBuf {
+        home().join(".local/share/icons/openmic.png")
+    }
+
+    /// The `Exec` key has its own quoting rules.
+    fn quoted(path: &str) -> String {
+        let mut out = String::from("\"");
+        for c in path.chars() {
+            match c {
+                '"' | '`' | '$' | '\\' => out.extend(['\\', '\\', c]),
+                '%' => out.push_str("%%"),
+                _ => out.push(c),
+            }
+        }
+        out + "\""
+    }
+
+    fn entry(arguments: &str) -> String {
+        format!(
+            "[Desktop Entry]\nType=Application\nName=OpenMic\n\
+             Comment=Use your phone as a wireless microphone\nExec={}{arguments}\nIcon={}\n\
+             Categories=AudioVideo;Audio;\nTerminal=false\nStartupWMClass=openmic\n",
+            quoted(&program().to_string_lossy()),
+            icon().display()
+        )
+    }
+
+    fn write(path: PathBuf, contents: &[u8]) -> std::io::Result<()> {
+        if std::fs::read(&path).is_ok_and(|old| old == contents) {
+            return Ok(());
+        }
+        std::fs::create_dir_all(path.parent().unwrap_or(&path))?;
+        std::fs::write(path, contents)
+    }
+
+    pub fn install_launcher() -> std::io::Result<()> {
+        write(icon(), include_bytes!("../assets/icon.png"))?;
+        write(home().join(".local/share/applications/openmic.desktop"), entry("").as_bytes())
+    }
+
+    pub fn is_enabled() -> bool {
+        autostart().exists()
+    }
+
+    pub fn set_enabled(enabled: bool) -> std::io::Result<()> {
+        if enabled {
+            write(autostart(), entry(" --hidden").as_bytes())
+        } else {
+            std::fs::remove_file(autostart())
+        }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn awkward_paths_are_quoted() {
+        assert_eq!(quoted("/home/a b/$x"), r#""/home/a b/\\$x""#);
+        assert_eq!(quoted("/a/100%"), r#""/a/100%%""#);
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub use startup::*;

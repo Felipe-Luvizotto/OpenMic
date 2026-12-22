@@ -59,6 +59,8 @@ pub struct Bridge {
     arrivals: Mutex<Arrivals>,
     gain_percent: AtomicU32,
     pub denoise: AtomicBool,
+    /// Remove everything but speech, not only steady noise.
+    pub voice_only: AtomicBool,
     level: AtomicU32,
 }
 
@@ -73,6 +75,7 @@ impl Default for Bridge {
             arrivals: Mutex::default(),
             gain_percent: AtomicU32::new(100),
             denoise: AtomicBool::new(true),
+            voice_only: AtomicBool::new(true),
             level: AtomicU32::new(0),
         }
     }
@@ -129,7 +132,8 @@ impl Bridge {
 /// The audio thread's side.
 pub struct Renderer {
     decoder: Decoder,
-    denoiser: Option<Denoiser>,
+    /// And whether it was made for the voice only.
+    denoiser: Option<(bool, Denoiser)>,
     ready: VecDeque<i16>,
     concealed: u32,
 }
@@ -143,8 +147,10 @@ impl Renderer {
         while self.ready.len() < out.len() {
             let Some(pcm) = self.next_frame(bridge) else { break };
             if bridge.denoise.load(Relaxed) {
-                let clean = self.denoiser.get_or_insert_default().process(&pcm);
-                self.ready.extend(clean);
+                let voice_only = bridge.voice_only.load(Relaxed);
+                self.denoiser.take_if(|(made_for, _)| *made_for != voice_only);
+                let (_, denoiser) = self.denoiser.get_or_insert_with(|| (voice_only, Denoiser::new(voice_only)));
+                self.ready.extend(denoiser.process(&pcm));
             } else {
                 self.denoiser = None;
                 self.ready.extend(pcm);
