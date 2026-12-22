@@ -14,6 +14,8 @@ trap 'rm -rf "$work"' EXIT
 app="$work/app"
 mkdir "$app"
 tar -xzf "$archive" -C "$app"
+# The archive keeps the private mode of the temporary folder it was made in.
+chmod -R a+rX "$app"
 
 deb="$work/deb"
 install -Dm755 "$app/openmic" "$deb/usr/lib/openmic/openmic"
