@@ -44,7 +44,7 @@ def adb(*args: str, binary: bool = False):
 
 
 class Beeper(threading.Thread):
-    """Beeps rather than a steady tone, which noise suppression removes."""
+    """Beeps, which would be lost to noise reduction if it were left on."""
 
     def __init__(self, folder: Path):
         super().__init__(daemon=True)
@@ -232,6 +232,7 @@ def main() -> None:
     app = QApplication([])
     app.setStyle("Fusion")
     window = desktop.MainWindow()
+    window._noise_suppression_checkbox.setChecked(False)
     window.show()
     phone = Phone()
     shots = 0

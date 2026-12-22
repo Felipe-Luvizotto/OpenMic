@@ -14,7 +14,7 @@ VENV_PIP=".venv/bin/pip"
 VENV_PYINSTALLER=".venv/bin/pyinstaller"
 
 if [ ! -x "$VENV_PY" ]; then
-    echo "error: $VENV_PY not found — run 'python3 -m venv .venv && .venv/bin/pip install -r requirements.txt' first" >&2
+    echo "error: $VENV_PY not found — run 'python3 -m venv .venv && .venv/bin/python packaging/install_requirements.py' first" >&2
     exit 1
 fi
 
@@ -31,10 +31,18 @@ fi
 VERSION="$("$VENV_PY" -c 'import openmic; print(openmic.__version__)')"
 PKG_DIR="build/deb/openmic_${VERSION}_amd64"
 
+ADD_BINARY_ARGS=()
+RNNOISE="$("$VENV_PY" -c 'from openmic.rnnoise import library_path; print(library_path() or "")')"
+if [ -n "$RNNOISE" ]; then
+    ADD_BINARY_ARGS+=(--add-binary "$RNNOISE:.")
+else
+    echo "warning: RNNoise not installed — bundling without it" >&2
+fi
+
 echo "Bundling with PyInstaller..."
 rm -rf build/deb dist/OpenMic OpenMic.spec
 "$VENV_PYINSTALLER" --name OpenMic --onedir --windowed --noconfirm \
-    --add-data "openmic/assets:openmic/assets" main.py
+    --add-data "openmic/assets:openmic/assets" "${ADD_BINARY_ARGS[@]}" main.py
 
 echo "Assembling package tree..."
 install -d "$PKG_DIR/DEBIAN"

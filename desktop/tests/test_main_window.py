@@ -11,6 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication, QLabel
 
 import main
+from openmic.noise_suppression import NoiseSuppressor
 from openmic.settings import Settings
 from openmic.stream_stats import StreamSnapshot
 from openmic.audio_system import CableMissingError, VirtualMicError
@@ -133,6 +134,15 @@ class TestMainWindow(unittest.TestCase):
         self.assertFalse(reopened._bridge.noise_suppression_enabled)
         reopened.resume()
         self.assertTrue(reopened._mic_button.isChecked())
+
+    def test_noise_reduction_strength_is_remembered(self):
+        self.window._noise_suppression_checkbox.setChecked(False)
+        self.window._voice_only_checkbox.setChecked(False)
+        self.window._mic_button.click()  # saves
+        for window in (self.window, self._open()):
+            self.assertFalse(window._voice_only_checkbox.isChecked())
+            self.assertIsInstance(window._bridge._noise_suppressor, NoiseSuppressor)
+            self.assertFalse(window._bridge.noise_suppression_enabled)
 
     def test_update_button_is_only_for_managed_installs(self):
         self.assertTrue(self.window._update_button.isHidden())

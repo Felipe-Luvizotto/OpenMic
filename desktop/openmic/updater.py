@@ -13,7 +13,8 @@ import sys
 from pathlib import Path
 
 CHECKOUT = Path(__file__).resolve().parent.parent.parent
-_REQUIREMENTS = "desktop/requirements.txt"
+_REQUIREMENTS = ("desktop/requirements.txt", "desktop/requirements-nodeps.txt")
+_INSTALL_REQUIREMENTS = "desktop/packaging/install_requirements.py"
 _TIMEOUT = 60
 # Windows would flash a console for each command.
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -66,13 +67,10 @@ def apply(checkout: Path = CHECKOUT, python: str = sys.executable) -> None:
     before = _git(checkout, "rev-parse", "HEAD")
     changed = _git(checkout, "diff", "--name-only", "HEAD", "FETCH_HEAD").splitlines()
     _git(checkout, "merge", "--ff-only", "--quiet", "FETCH_HEAD")
-    if _REQUIREMENTS not in changed:
+    if not any(name in changed for name in _REQUIREMENTS):
         return
     try:
-        _run(
-            [python, "-m", "pip", "install", "--quiet", "-r", str(checkout / _REQUIREMENTS)],
-            _PIP_TIMEOUT,
-        )
+        _run([python, str(checkout / _INSTALL_REQUIREMENTS)], _PIP_TIMEOUT)
     except UpdateError:
         # New code without its new packages may not even start.
         _git(checkout, "reset", "--hard", "--quiet", before)

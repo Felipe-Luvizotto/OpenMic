@@ -20,6 +20,7 @@ class Settings:
     port: int = DEFAULT_PORT
     gain_percent: int = 100
     noise_suppression: bool = True
+    voice_only: bool = True
     # Whether the microphone was on when the app was last closed, so that
     # opening it (or logging in, with autostart) puts it back how it was.
     active: bool = False

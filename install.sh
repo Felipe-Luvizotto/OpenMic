@@ -122,8 +122,7 @@ fi
 echo "Installing Python packages (the first time takes a minute)..."
 VENV="$APP_DIR/desktop/.venv"
 [ -x "$VENV/bin/python" ] || "$PYTHON" -m venv "$VENV"
-"$VENV/bin/python" -m pip install --quiet --disable-pip-version-check \
-    -r "$APP_DIR/desktop/requirements.txt"
+"$VENV/bin/python" "$APP_DIR/desktop/packaging/install_requirements.py"
 
 mkdir -p "$BIN_DIR"
 ln -sf "$APP_DIR/desktop/packaging/openmic" "$BIN_DIR/openmic"
