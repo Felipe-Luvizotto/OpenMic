@@ -12,7 +12,7 @@ on:
 
 concurrency:
   group: phone-test-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false  # slow: let the current run report first
 
 jobs:
   phone:

@@ -150,6 +150,10 @@ class TestMainWindow(unittest.TestCase):
         codes = [label for label in dialog.findChildren(QLabel) if label.accessibleName()]
         self.assertEqual([c.accessibleName() for c in codes], [main.PHONE_APP_URL])
         self.assertFalse(codes[0].pixmap().isNull())
+        dialog.show()
+        self.app.processEvents()
+        self.assertEqual(codes[0].size(), codes[0].pixmap().size())
+        self.assertTrue(dialog.rect().contains(codes[0].geometry()))
 
     def test_missing_artwork_is_not_fatal(self):
         with patch("main.BACKGROUND_PATH", Path("/nonexistent.png")):

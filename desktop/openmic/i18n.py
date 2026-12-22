@@ -54,8 +54,12 @@ _STRINGS: dict[str, dict[str, str]] = {
         "advanced": "Settings and details",
         "phone_app": "Get the phone app",
         "phone_app_scan": "Point the phone's camera here",
-        "phone_app_hint": "Android only. Open the downloaded file and, if the phone asks, "
-        "allow installing from this source. You only need to do this once.",
+        "phone_app_steps": "1. Open the link the camera shows and download the file.\n"
+        "2. Open the file. If the phone asks, allow installing apps from this source.\n"
+        "3. If Play Protect says it doesn't know the app, open the details and choose "
+        "to install anyway. There is no need to turn it off.\n"
+        "4. Open OpenMic on the phone, pick this computer and confirm the PIN.",
+        "phone_app_android": "Android only, on the same WiFi as this computer.",
         "quality_good": "Good connection",
         "quality_fair": "Unstable connection",
         "quality_poor": "Poor connection",
@@ -111,8 +115,12 @@ _STRINGS: dict[str, dict[str, str]] = {
         "advanced": "Ajustes e detalhes",
         "phone_app": "Baixar no celular",
         "phone_app_scan": "Aponte a câmera do celular para cá",
-        "phone_app_hint": "Só para Android. Abra o arquivo baixado e, se o celular pedir, "
-        "permita instalar desta fonte. Só precisa fazer isso uma vez.",
+        "phone_app_steps": "1. Abra o link que a câmera mostrar e baixe o arquivo.\n"
+        "2. Abra o arquivo. Se o celular pedir, permita instalar apps desta fonte.\n"
+        "3. Se o Play Protect avisar que não conhece o app, abra os detalhes e escolha "
+        "instalar assim mesmo. Não precisa desativar nada.\n"
+        "4. Abra o OpenMic no celular, escolha este computador e confirme o PIN.",
+        "phone_app_android": "Só para Android, no mesmo WiFi deste computador.",
         "quality_good": "Conexão boa",
         "quality_fair": "Conexão instável",
         "quality_poor": "Conexão ruim",

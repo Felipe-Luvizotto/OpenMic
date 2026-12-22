@@ -447,11 +447,16 @@ class MainWindow(QWidget):
         layout.addWidget(self._label(tr("phone_app_scan"), "heading", centered=True))
         code = QLabel()
         code.setPixmap(QPixmap(str(ASSETS / "phone-app-qr.png")))
+        code.setFixedSize(code.pixmap().size())  # a cropped code can't be read
         code.setAccessibleName(PHONE_APP_URL)
         layout.addWidget(code, alignment=Qt.AlignHCenter)
-        hint = self._label(tr("phone_app_hint"), "muted", centered=True)
-        hint.setFixedWidth(300)
-        layout.addWidget(hint, alignment=Qt.AlignHCenter)
+        for step in tr("phone_app_steps").split("\n"):
+            label = self._label(step)
+            label.setFixedWidth(380)
+            label.setMinimumHeight(label.heightForWidth(380))
+            layout.addWidget(label)
+        layout.addWidget(self._label(tr("phone_app_android"), "muted"))
+        layout.setSizeConstraint(QVBoxLayout.SetFixedSize)
         return dialog
 
     def _on_advanced_toggled(self, shown: bool) -> None:
