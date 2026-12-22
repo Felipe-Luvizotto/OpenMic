@@ -137,6 +137,15 @@ class Phone:
         self._tap(self.wait_text(pattern))
         pump(1)
 
+    def slide(self, to_end: bool) -> None:
+        """Move the only slider on screen to one of its ends."""
+        self.wait_text("Microphone volume")
+        slider = next(n for n in self._nodes() if n.get("class") == "android.widget.SeekBar")
+        left, top, right, bottom = map(int, re.findall(r"\d+", slider.get("bounds")))
+        x = right - 10 if to_end else left + 10
+        adb("shell", "input", "tap", str(x), str((top + bottom) // 2))
+        pump(2)
+
     def submit(self, index: int, value: str) -> None:
         """Type into a field and press the keyboard's action key."""
         fields = [n for n in self._nodes() if n.get("class") == "android.widget.EditText"]
@@ -181,6 +190,11 @@ def record(seconds: float) -> bytes:
         recorder.wait()
         file.seek(0)
         return file.read()
+
+
+def loudness() -> float:
+    """Peak of the beeps on the virtual microphone, ignoring stray samples."""
+    return float(np.percentile(np.abs(np.frombuffer(record(3), np.int16).astype(float)), 95))
 
 
 def wait_for_beeps(timeout: float) -> None:
@@ -279,6 +293,19 @@ def main() -> None:
         screenshot("muted")
         phone.tap("^Unmute$")
         wait_for_beeps(15)
+
+        log("Microphone volume")
+        usual = loudness()
+        phone.slide(to_end=False)
+        phone.wait_text("^20%$")
+        quiet = loudness()
+        phone.slide(to_end=True)
+        phone.wait_text("^200%$")
+        loud = loudness()
+        log(f"  20%: {quiet:.0f}, 100%: {usual:.0f}, 200%: {loud:.0f}")
+        assert quiet < usual * 0.5, "lowering the volume did nothing"
+        assert loud > usual * 1.3, "raising the volume did nothing"
+        screenshot("volume")
 
         log("Screen off")
         adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
