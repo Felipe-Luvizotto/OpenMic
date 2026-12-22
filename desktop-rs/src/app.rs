@@ -96,7 +96,11 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
         let _ = slint::quit_event_loop();
     });
     updater::clean_up();
-    if let Err(error) = system::install_launcher() {
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(10));
+        updater::remove_old_version();
+    });
+    if let Err(error) = system::integrate() {
         eprintln!("Could not add OpenMic to the menu: {error}");
     }
     APP.set(Some(App::new()));

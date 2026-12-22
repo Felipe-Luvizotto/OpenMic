@@ -23,7 +23,8 @@ fn archive() -> String {
 }
 
 fn folder() -> Option<PathBuf> {
-    Some(std::env::current_exe().ok()?.parent()?.to_owned())
+    // Not the link in ~/.local/bin.
+    Some(std::env::current_exe().ok()?.canonicalize().ok()?.parent()?.to_owned())
 }
 
 pub fn is_managed() -> bool {
@@ -31,7 +32,9 @@ pub fn is_managed() -> bool {
 }
 
 fn run(program: &str, args: &[&str]) -> Result<Vec<u8>, String> {
-    let mut command = Command::new(program);
+    // Windows has its own; others that may be installed read paths differently.
+    let system = std::env::var_os("SystemRoot").map(|root| PathBuf::from(root).join("System32").join(program));
+    let mut command = Command::new(system.filter(|_| cfg!(windows)).unwrap_or_else(|| program.into()));
     command.args(args);
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // no console flash
@@ -127,6 +130,45 @@ pub fn clean_up() {
     for path in files.flatten().map(|file| file.path()) {
         if path.extension().is_some_and(|extension| extension == "old") {
             let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Removes everything the installer made. The settings stay.
+#[cfg(unix)]
+pub fn uninstall() -> Result<(), String> {
+    let folder = folder().filter(|folder| folder.join(MARK).exists());
+    let folder = folder.ok_or("this copy was not installed by OpenMic's installer; remove it the way you installed it")?;
+    let home = PathBuf::from(std::env::var_os("HOME").ok_or("where is your home folder?")?);
+    for file in [
+        ".local/bin/openmic",
+        ".local/share/applications/openmic.desktop",
+        ".local/share/icons/openmic.png",
+        ".config/autostart/openmic.desktop",
+        "Library/LaunchAgents/dev.openmic.desktop.plist",
+    ] {
+        let _ = std::fs::remove_file(home.join(file));
+    }
+    let _ = std::fs::remove_dir_all(home.join("Applications/OpenMic.app"));
+    std::fs::remove_dir_all(folder).map_err(|error| error.to_string())?;
+    println!("OpenMic removed. Settings and paired phones are still in ~/.config/openmic.");
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn uninstall() -> Result<(), String> {
+    Err("run uninstall.ps1 in the program's folder".into()) // a running program can't delete itself
+}
+
+/// Windows can't delete the Python version while it is handing over to this
+/// one, so that is left for here.
+pub fn remove_old_version() {
+    #[cfg(windows)]
+    if let Some(old) = std::env::var_os("LOCALAPPDATA").map(|folder| PathBuf::from(folder).join("OpenMic")) {
+        // Only ever delete a folder the previous installer made.
+        let ours = std::fs::read_to_string(old.join(".git/config")).is_ok_and(|text| text.contains("managed = true"));
+        if is_managed() && ours {
+            let _ = run("cmd", &["/c", "rmdir", "/s", "/q", &old.to_string_lossy()]);
         }
     }
 }

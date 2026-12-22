@@ -8,7 +8,21 @@ program="$1" name="$2" out="$3"
 folder="$(mktemp -d)"
 trap 'rm -rf "$folder"' EXIT
 
+here="$(cd "$(dirname "$0")" && pwd)"
 cp "$program" "$folder/"
+cp "$here/../assets/icon.png" "$folder/openmic.png"
+if [[ "$program" = *.exe ]]; then
+    cp "$here/uninstall.ps1" "$folder/"
+    # An .ico file may simply wrap a PNG.
+    python3 - "$folder" <<'PY'
+import struct, sys
+from pathlib import Path
+
+png = (Path(sys.argv[1]) / "openmic.png").read_bytes()
+header = struct.pack("<3H4B2H2I", 0, 1, 1, png[19], png[23], 0, 0, 1, 32, len(png), 22)
+(Path(sys.argv[1]) / "openmic.ico").write_bytes(header + png)
+PY
+fi
 python3 -m pip download --quiet --no-deps --only-binary :all: --dest "$folder/wheel" pyrnnoise==0.4.6
 python3 - "$folder" <<'PY'
 import sys, zipfile

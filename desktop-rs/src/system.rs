@@ -36,6 +36,14 @@ pub fn addresses() -> Vec<Ipv4Addr> {
     found.into_iter().map(|(_, _, address)| address).collect()
 }
 
+/// Makes the menu and startup entries open this program, not an older one.
+pub fn integrate() -> std::io::Result<()> {
+    if is_enabled() {
+        set_enabled(true)?;
+    }
+    install_launcher()
+}
+
 fn internet_address() -> Option<Ipv4Addr> {
     let probe = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     probe.connect("8.8.8.8:80").ok()?; // UDP: nothing is sent

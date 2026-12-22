@@ -3,6 +3,7 @@
 
 mod app;
 
+use openmic::{system, updater};
 use std::net::{Ipv4Addr, UdpSocket};
 use std::time::Duration;
 
@@ -33,7 +34,30 @@ fn answer_the_door(socket: UdpSocket) {
     });
 }
 
+/// What the `openmic` command does besides opening the app.
+fn command(name: &str) -> Result<(), String> {
+    match name {
+        "update" => {
+            if !updater::is_managed() {
+                return Err("this copy was not installed by OpenMic's installer; update it the way you installed it".into());
+            }
+            println!("{}", if updater::update()? { "Updated." } else { "OpenMic is already up to date." });
+            Ok(())
+        }
+        "integrate" => system::integrate().map_err(|error| error.to_string()),
+        "uninstall" => updater::uninstall(),
+        _ => Err("usage: openmic [update | uninstall]".into()),
+    }
+}
+
 fn main() -> Result<(), slint::PlatformError> {
+    if let Some(name) = std::env::args().nth(1).filter(|argument| !argument.starts_with('-')) {
+        if let Err(error) = command(&name) {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     // After an update, the old copy may still be closing.
     for _ in 0..50 {
         if !std::env::args().any(|argument| argument == "--restarted") || UdpSocket::bind(DOORBELL).is_ok() {
