@@ -3,12 +3,12 @@
 //! The window exists only while it is open: closed to the tray, the app is
 //! just the sound and the icon, which keeps it light.
 
-use openmic::audio::{self, Output};
+use openmic::audio::{self, Failure, Output};
 use openmic::bridge::{Bridge, Stats};
 use openmic::discovery::Advertiser;
 use openmic::server::{Event, Server};
 use openmic::store::{config_dir, Pairings, Settings};
-use openmic::system;
+use openmic::{system, updater};
 use slint::{
     CloseRequestResponse, ComponentHandle, Global, Image, Model, Rgb8Pixel, SharedPixelBuffer, SharedString, Timer,
     TimerMode, VecModel,
@@ -17,13 +17,17 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::net::Ipv4Addr;
 use std::rc::Rc;
-use std::sync::{atomic::Ordering::Relaxed, Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 slint::include_modules!();
 
 const BARS: usize = 48;
 const LOG_LINES: usize = 6;
+
+/// Open again after closing, to use a new version.
+static RESTART: AtomicBool = AtomicBool::new(false);
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
 
@@ -49,6 +53,14 @@ enum State {
     Connected(String),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Update {
+    Idle,
+    Checking,
+    /// Installed; used from the next start.
+    Installed,
+}
+
 /// Everything that exists only while the microphone is on.
 struct Running {
     server: Server,
@@ -64,6 +76,8 @@ pub struct App {
     running: Option<Running>,
     state: State,
     error: String,
+    cable_missing: bool,
+    update: Update,
     log: VecDeque<String>,
     addresses: Vec<Ipv4Addr>,
     levels: Rc<VecModel<f32>>,
@@ -81,6 +95,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
     let _ = ctrlc::set_handler(|| {
         let _ = slint::quit_event_loop();
     });
+    updater::clean_up();
     if let Err(error) = system::install_launcher() {
         eprintln!("Could not add OpenMic to the menu: {error}");
     }
@@ -103,6 +118,9 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
         app.window = None;
         app.tray = None;
     }
+    if RESTART.load(Relaxed) {
+        updater::restart();
+    }
     Ok(())
 }
 
@@ -121,6 +139,8 @@ impl App {
             running: None,
             state: State::Off,
             error: String::new(),
+            cable_missing: false,
+            update: Update::Idle,
             log: VecDeque::new(),
             addresses: system::addresses(),
             levels: Rc::new(VecModel::from(vec![0.0; BARS])),
@@ -184,6 +204,7 @@ impl App {
             })
         });
         window.on_get_cable(|| system::open_link(audio::CABLE_URL));
+        window.on_update(|| with(App::update));
         window.on_resized(|| with(App::paint_backdrop));
         window.window().on_close_requested(|| {
             later(App::close);
@@ -258,9 +279,19 @@ impl App {
 
     fn turn_on(&mut self) {
         self.error.clear();
+        self.cable_missing = false;
         let output = match Output::start(self.bridge.clone(), |error| later(move |app| app.sound_lost(&error))) {
             Ok(output) => output,
-            Err(error) => {
+            Err(Failure::CableMissing) => {
+                self.cable_missing = true;
+                return self.fail(self.say(
+                    "This system needs a free virtual audio cable, installed once. Get it, restart the computer if \
+                     asked, and turn the microphone on.",
+                    "Este sistema precisa de um cabo de áudio virtual, grátis, instalado uma vez só. Baixe, reinicie o \
+                     computador se ele pedir e ligue o microfone.",
+                ));
+            }
+            Err(Failure::Other(error)) => {
                 let what = self.say("Failed to create the virtual microphone", "Falha ao criar o microfone virtual");
                 return self.fail(format!("{what}: {error}"));
             }
@@ -423,6 +454,38 @@ impl App {
         }
     }
 
+    fn update(&mut self) {
+        match self.update {
+            Update::Checking => {}
+            Update::Installed => {
+                RESTART.store(true, Relaxed);
+                let _ = slint::quit_event_loop();
+            }
+            Update::Idle => {
+                self.update = Update::Checking;
+                self.show_state();
+                std::thread::spawn(|| {
+                    let result = updater::update();
+                    later(|app| app.updated(result));
+                });
+            }
+        }
+    }
+
+    fn updated(&mut self, result: Result<bool, String>) {
+        self.update = if result == Ok(true) { Update::Installed } else { Update::Idle };
+        self.note(match result {
+            Ok(true) => self.say(
+                "Updated. Restart OpenMic to use the new version.",
+                "Atualizado. Reinicie o OpenMic para usar a versão nova.",
+            ),
+            Ok(false) => self.say("OpenMic is already up to date.", "O OpenMic já está atualizado."),
+            Err(error) => {
+                self.say(&format!("Could not update: {error}"), &format!("Não foi possível atualizar: {error}"))
+            }
+        });
+    }
+
     // ------------------------------------------------------------ showing
 
     fn set_state(&mut self, state: State) {
@@ -450,6 +513,7 @@ impl App {
     fn show_state(&mut self) {
         let Some(window) = &self.window else { return };
         let stats = self.bridge.stats();
+        let microphone = self.running.as_ref().map_or("", |running| running.output.microphone);
         let first = self.addresses.first().map_or("?".to_owned(), Ipv4Addr::to_string);
         let (status, hint) = match &self.state {
             State::Off => (
@@ -474,8 +538,8 @@ impl App {
             State::Connected(name) => (
                 self.say(&format!("On air: {name}"), &format!("No ar: {name}")),
                 self.say(
-                    &format!("Choose “{}” as the microphone in your call app", audio::MICROPHONE),
-                    &format!("Escolha “{}” como microfone no app da chamada", audio::MICROPHONE),
+                    &format!("Choose “{}” as the microphone in your call app", microphone),
+                    &format!("Escolha “{}” como microfone no app da chamada", microphone),
                 ),
             ),
         };
@@ -487,6 +551,14 @@ impl App {
             _ => SharedString::new(),
         });
         window.set_error(text(self.error.clone()));
+        window.set_need_cable(self.cable_missing);
+        window.set_can_update(updater::is_managed());
+        window.set_update_enabled(self.update != Update::Checking);
+        window.set_update_label(text(match self.update {
+            Update::Idle => self.say("Check for updates", "Buscar atualização"),
+            Update::Checking => self.say("Checking...", "Buscando..."),
+            Update::Installed => self.say("Restart to finish updating", "Reiniciar para concluir"),
+        }));
         window.set_on(self.running.is_some());
         window.set_connected(matches!(self.state, State::Connected(_)));
         window.set_quality(if stats.receiving { text(self.describe(&stats)) } else { SharedString::new() });

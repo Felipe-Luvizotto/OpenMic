@@ -2,6 +2,7 @@
 //! a silent playback device takes the sound, and a recording device made from
 //! it is what other apps pick.
 
+use super::Failure;
 use crate::bridge::{Bridge, Renderer};
 use crate::protocol::SAMPLE_RATE;
 use libloading::Library;
@@ -15,7 +16,7 @@ use std::thread::JoinHandle;
 const SINK: &str = "OpenMicSink";
 /// Only Windows and macOS need a virtual cable.
 pub const CABLE_URL: &str = "";
-pub const MICROPHONE: &str = "OpenMic_Microphone";
+const MICROPHONE: &str = "OpenMic_Microphone";
 /// Below some 20 ms a busy computer starts to skip.
 const LATENCY_MS: u32 = 20;
 const CHUNK_MS: u32 = 10;
@@ -173,10 +174,12 @@ pub struct Output {
     stopping: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     _devices: Devices,
+    /// The device to pick in other apps.
+    pub microphone: &'static str,
 }
 
 impl Output {
-    pub fn start(bridge: Arc<Bridge>, on_lost: impl FnOnce(String) + Send + 'static) -> Result<Self, String> {
+    pub fn start(bridge: Arc<Bridge>, on_lost: impl FnOnce(String) + Send + 'static) -> Result<Self, Failure> {
         let devices = Devices::create()?;
         let playback = Playback::open()?;
         let mut renderer = Renderer::new()?;
@@ -197,7 +200,7 @@ impl Output {
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Self { stopping, thread: Some(thread), _devices: devices })
+        Ok(Self { stopping, thread: Some(thread), _devices: devices, microphone: MICROPHONE })
     }
 }
 

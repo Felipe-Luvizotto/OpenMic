@@ -49,9 +49,27 @@ pub fn speaks_portuguese() -> bool {
     ["OPENMIC_LANG", "LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"]
         .iter()
         .filter_map(|name| std::env::var(name).ok())
+        .chain(system_language())
         .map(|value| value.to_lowercase())
         .find(|value| value.starts_with("pt") || value.starts_with("en"))
         .is_some_and(|value| value.starts_with("pt"))
+}
+
+/// Windows and macOS keep the language somewhere else.
+fn system_language() -> Option<String> {
+    #[cfg(windows)]
+    return winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey(r"Control Panel\International")
+        .and_then(|key| key.get_value("LocaleName"))
+        .ok();
+    #[cfg(target_os = "macos")]
+    return Command::new("defaults")
+        .args(["read", "-g", "AppleLocale"])
+        .output()
+        .ok()
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
+    #[cfg(not(any(windows, target_os = "macos")))]
+    None
 }
 
 pub fn open_link(url: &str) {
@@ -85,6 +103,7 @@ pub fn has_tray() -> bool {
     true
 }
 
+#[cfg(not(windows))]
 fn home() -> PathBuf {
     std::env::var_os("HOME").unwrap_or_default().into()
 }
@@ -167,5 +186,71 @@ mod startup {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(target_os = "macos")]
+mod startup {
+    use super::{home, program};
+    use std::path::PathBuf;
+
+    fn autostart() -> PathBuf {
+        home().join("Library/LaunchAgents/dev.openmic.desktop.plist")
+    }
+
+    /// The installer makes the entry in Applications.
+    pub fn install_launcher() -> std::io::Result<()> {
+        Ok(())
+    }
+
+    pub fn is_enabled() -> bool {
+        autostart().exists()
+    }
+
+    pub fn set_enabled(enabled: bool) -> std::io::Result<()> {
+        let path = autostart();
+        if !enabled {
+            return std::fs::remove_file(path);
+        }
+        let program = program().to_string_lossy().replace('&', "&amp;").replace('<', "&lt;");
+        std::fs::create_dir_all(path.parent().unwrap_or(&path))?;
+        std::fs::write(
+            &path,
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>dev.openmic.desktop</string>
+<key>ProgramArguments</key><array><string>{program}</string><string>--hidden</string></array>
+<key>RunAtLoad</key><true/>
+</dict></plist>
+"#
+            ),
+        )
+    }
+}
+
+#[cfg(windows)]
+mod startup {
+    use super::program;
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+
+    const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    /// The installer makes the entry in the Start menu.
+    pub fn install_launcher() -> std::io::Result<()> {
+        Ok(())
+    }
+
+    pub fn is_enabled() -> bool {
+        RegKey::predef(HKEY_CURRENT_USER).open_subkey(RUN).is_ok_and(|key| key.get_raw_value("OpenMic").is_ok())
+    }
+
+    pub fn set_enabled(enabled: bool) -> std::io::Result<()> {
+        let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(RUN)?;
+        if enabled {
+            key.set_value("OpenMic", &format!("\"{}\" --hidden", program().display()))
+        } else {
+            key.delete_value("OpenMic")
+        }
+    }
+}
+
 pub use startup::*;

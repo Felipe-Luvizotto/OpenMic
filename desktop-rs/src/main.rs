@@ -34,6 +34,13 @@ fn answer_the_door(socket: UdpSocket) {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // After an update, the old copy may still be closing.
+    for _ in 0..50 {
+        if !std::env::args().any(|argument| argument == "--restarted") || UdpSocket::bind(DOORBELL).is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
     match UdpSocket::bind(DOORBELL) {
         Ok(socket) => answer_the_door(socket),
         Err(_) if ring() => return Ok(()),

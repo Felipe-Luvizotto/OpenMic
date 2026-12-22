@@ -100,7 +100,7 @@ impl<F: FnMut(Event)> Session<F> {
         }
         // A phone that still thinks it is on air has to be told to connect
         // again. About once a second, at 50 packets a second.
-        if self.refused % 50 == 0 {
+        if self.refused.is_multiple_of(50) {
             let mut bye = vec![proto::BYE];
             if self.replaced.contains(&from) {
                 bye.push(proto::BYE_REPLACED);
