@@ -288,11 +288,14 @@ def main() -> None:
     try:
         log("Opening the app and pairing")
         adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
-        phone.wait_text("Microphone off", 120)
+        # Installed as a person would: nothing is allowed until asked.
+        phone._tap(phone.wait_text("^Allow$", 120))
+        phone.wait_text("Microphone off")
         desktop.open()
         screenshot("start")
         phone.tap("Type the address instead")
         phone.submit(0, "10.0.2.2")  # the host, seen from the emulator
+        phone.tap("^While using the app$")
         phone.wait_text("Confirm the PIN")
         time.sleep(1)
         screenshot("pairing")
