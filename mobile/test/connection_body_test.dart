@@ -32,6 +32,9 @@ void main() {
           muted: muted,
           onMute: () => events.add('mute'),
           onStop: () => events.add('stop'),
+          micVolume: 100,
+          onMicVolume: (int value) => events.add('volume $value'),
+          onMicVolumeEnd: (int value) => events.add('save $value'),
           onBitrateChanged: (int value) => events.add('$value'),
         ),
       ),
@@ -57,6 +60,14 @@ void main() {
     expect(find.text(Strings.tr('status_streaming')), findsNothing);
     await tester.tap(find.text(Strings.tr('unmute')));
     expect(events, <String>['mute']);
+  });
+
+  testWidgets('the microphone volume goes up to 200% while on air', (WidgetTester tester) async {
+    final List<String> events = await show(tester, ConnectionStatus.streaming);
+    expect(find.text('100%'), findsOneWidget);
+    await tester.drag(find.byType(Slider), const Offset(1000, 0));
+    expect(events, contains('volume 200'));
+    expect(events.last, startsWith('save '));
   });
 
   testWidgets('a reconnect in progress can be cancelled', (WidgetTester tester) async {

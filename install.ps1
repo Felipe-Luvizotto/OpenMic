@@ -68,8 +68,7 @@
     $venv = Join-Path $app 'desktop\.venv'
     $venvPython = Join-Path $venv 'Scripts\python.exe'
     if (-not (Test-Path $venvPython)) { Invoke-Checked $python @('-m', 'venv', $venv) }
-    Invoke-Checked $venvPython @('-m', 'pip', 'install', '--quiet', '--disable-pip-version-check',
-        '-r', (Join-Path $app 'desktop\requirements.txt'))
+    Invoke-Checked $venvPython @((Join-Path $app 'desktop\packaging\install_requirements.py'))
     Invoke-Checked $venvPython @((Join-Path $app 'desktop\packaging\install_launcher.py'))
 
     Write-Host ''

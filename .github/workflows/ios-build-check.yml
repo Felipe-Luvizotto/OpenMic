@@ -13,6 +13,10 @@ on:
     paths:
       - "mobile/**"
 
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-latest

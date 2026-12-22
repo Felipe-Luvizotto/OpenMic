@@ -8,6 +8,7 @@ import 'package:opus_dart/opus_dart.dart';
 import 'package:opus_flutter/opus_flutter.dart' as opus_flutter;
 import 'package:record/record.dart';
 
+import '../audio/mic_gain.dart';
 import '../audio/opus_framer.dart';
 import '../audio/vu_level.dart';
 import '../l10n/strings.dart';
@@ -84,6 +85,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   SimpleOpusEncoder? _opusEncoder;
   final OpusFramer _framer = OpusFramer();
   int _bitrate = Protocol.opusBitrate;
+  int _micVolume = MicGain.defaultPercent;
 
   final VuLevelTracker _vuTracker = VuLevelTracker();
   // A notifier rather than setState: the level changes ~25 times a second and
@@ -100,6 +102,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     _startDiscovery();
     _loadStoredCredentials();
     _loadBitrate();
+    _loadMicVolume();
     _initOpusEncoder();
     _checkForUpdate();
   }
@@ -221,6 +224,23 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     }
     if (!mounted) return;
     setState(() => _bitrate = QualitySelector.snapToPreset(stored));
+  }
+
+  Future<void> _loadMicVolume() async {
+    try {
+      final int stored = await _settingsStore.loadMicVolume();
+      if (mounted) setState(() => _micVolume = stored);
+    } catch (e) {
+      debugPrint('[OpenMic] Could not read the microphone volume: $e');
+    }
+  }
+
+  Future<void> _saveMicVolume(int percent) async {
+    try {
+      await _settingsStore.saveMicVolume(percent);
+    } catch (e) {
+      debugPrint('[OpenMic] Could not save the microphone volume: $e');
+    }
   }
 
   Future<void> _onBitrateChanged(int bitrate) async {
@@ -563,7 +583,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   /// Silence of the same length while muted: the stream keeps flowing, so
   /// neither side takes it for a lost connection.
   void _onCapture(Uint8List chunk) {
-    final Uint8List audio = _muted ? Uint8List(chunk.length) : chunk;
+    final Uint8List audio =
+        _muted ? Uint8List(chunk.length) : MicGain.apply(chunk, _micVolume);
     _opusEncoder != null ? _onAudioChunkOpus(audio) : _onAudioChunk(audio);
   }
 
@@ -758,6 +779,9 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         muted: _muted,
         onMute: () => setState(() => _muted = !_muted),
         onStop: _disconnectByUser,
+        micVolume: _micVolume,
+        onMicVolume: (int percent) => setState(() => _micVolume = percent),
+        onMicVolumeEnd: _saveMicVolume,
         onBitrateChanged: _onBitrateChanged,
         onUpdate: _updateAvailable ? () => openUrl(apkUrl) : null,
       ),

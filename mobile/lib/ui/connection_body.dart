@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
 import '../models/connection_status.dart';
+import 'mic_volume.dart';
 import 'quality_selector.dart';
 import 'status_hero.dart';
 
@@ -25,6 +26,9 @@ class ConnectionBody extends StatelessWidget {
     required this.muted,
     required this.onMute,
     required this.onStop,
+    required this.micVolume,
+    required this.onMicVolume,
+    required this.onMicVolumeEnd,
     required this.onBitrateChanged,
     this.onUpdate,
   });
@@ -41,6 +45,9 @@ class ConnectionBody extends StatelessWidget {
   final bool muted;
   final VoidCallback onMute;
   final VoidCallback onStop;
+  final int micVolume;
+  final ValueChanged<int> onMicVolume;
+  final ValueChanged<int> onMicVolumeEnd;
   final ValueChanged<int> onBitrateChanged;
 
   /// Set when a newer version is available to download.
@@ -78,12 +85,18 @@ class ConnectionBody extends StatelessWidget {
               onMute: onMute,
               onStop: onStop,
             ),
+            if (status == ConnectionStatus.streaming) ...<Widget>[
+              const SizedBox(height: 28),
+              _micVolume(),
+            ],
             if (_canConnect) ...<Widget>[
               const SizedBox(height: 28),
               ..._computers(context),
               const SizedBox(height: 8),
               _manualEntry(),
               const SizedBox(height: 20),
+              _micVolume(),
+              const SizedBox(height: 12),
               QualitySelector(bitrate: bitrate, onChanged: onBitrateChanged),
               if (onUpdate != null) ...<Widget>[
                 const SizedBox(height: 20),
@@ -99,6 +112,9 @@ class ConnectionBody extends StatelessWidget {
       ),
     );
   }
+
+  Widget _micVolume() =>
+      MicVolume(percent: micVolume, onChanged: onMicVolume, onChangeEnd: onMicVolumeEnd);
 
   List<Widget> _computers(BuildContext context) {
     final ThemeData theme = Theme.of(context);

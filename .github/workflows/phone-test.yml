@@ -48,7 +48,14 @@ jobs:
       - name: Build the app
         working-directory: mobile
         # A release build, like the published one, signed with the debug key.
-        run: flutter build apk --release --target-platform android-x64
+        # Tried again after a pause: the sites it downloads from turn requests
+        # away when there are too many.
+        run: |
+          for pause in 60 120 0; do
+            flutter build apk --release --target-platform android-x64 && exit 0
+            sleep "$pause"
+          done
+          exit 1
 
       - name: Set up audio
         run: |

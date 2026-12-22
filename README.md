@@ -132,6 +132,7 @@ iOS isn't distributed yet: signing and TestFlight need a paid Apple Developer ac
 
 - **Audio quality**: the phone offers 16, 24 (default) and 48 kbps. Lower survives a congested network; higher sounds better when the WiFi can carry it. Your choice is remembered.
 - **Connection quality**: the desktop app shows the audio level, bandwidth and packet loss live — that's how you tell "the WiFi is bad" apart from "the microphone is bad".
+- **Background noise**: the computer removes it with [RNNoise](https://github.com/xiph/rnnoise), a small neural network trained to keep only the voice, so typing and fans go too. Everything runs on your computer. For music, or with the phone far away, turn off "Strong noise reduction" under "Settings and details". On older versions of macOS, where RNNoise isn't available, a simpler reduction is used.
 - **Dropouts**: audio frames are played in sequence order, and a lost frame is reconstructed by the codec instead of clicking. The buffer adapts to your WiFi: around 20 ms on a good network, more on a bad one, and it shrinks back after a stall instead of leaving the microphone delayed.
 - **No time limit**: if the WiFi drops or the computer restarts, the phone reconnects by itself, for up to 30 minutes.
 - **Only your phone**: the desktop accepts audio exclusively from a device that completed pairing, so nothing else on the WiFi can push sound into your virtual microphone.
@@ -145,7 +146,7 @@ The background images (`desktop/openmic/assets/background.png` and `mobile/asset
 ```bash
 # Desktop
 cd desktop
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
+python3 -m venv .venv && .venv/bin/python packaging/install_requirements.py && .venv/bin/pip install pytest
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest      # tests
 .venv/bin/python main.py                                  # run it
 
@@ -295,6 +296,7 @@ O iOS ainda não é distribuído: assinar e publicar no TestFlight exige conta p
 
 - **Qualidade do áudio**: o celular oferece 16, 24 (padrão) e 48 kbps. Menor aguenta rede congestionada; maior soa melhor quando o WiFi dá conta. A escolha fica salva.
 - **Qualidade da conexão**: o app do computador mostra o nível do áudio, a banda e a perda de pacotes ao vivo — é assim que você separa "o WiFi está ruim" de "o microfone está ruim".
+- **Ruído de fundo**: o computador tira com o [RNNoise](https://github.com/xiph/rnnoise), uma pequena rede neural treinada para deixar só a voz, então teclado e ventilador também somem. Tudo roda no seu computador. Para música, ou com o celular longe, desligue "Redução forte" em "Ajustes e detalhes". Em versões antigas do macOS, onde o RNNoise não está disponível, é usada uma redução mais simples.
 - **Cortes no áudio**: os quadros são tocados em ordem de sequência, e quadro perdido é reconstruído pelo codec em vez de dar estalo. O buffer se adapta ao seu WiFi: uns 20 ms em rede boa, mais em rede ruim, e volta a encolher depois de uma travada em vez de deixar o microfone atrasado.
 - **Sem limite de tempo**: se o WiFi cair ou o computador reiniciar, o celular reconecta sozinho, por até 30 minutos.
 - **Só o seu celular**: o computador aceita áudio exclusivamente de um aparelho que concluiu o emparelhamento, então nada mais na rede consegue empurrar som pro seu microfone virtual.
@@ -308,7 +310,7 @@ As imagens de fundo (`desktop/openmic/assets/background.png` e `mobile/assets/ba
 ```bash
 # Desktop
 cd desktop
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
+python3 -m venv .venv && .venv/bin/python packaging/install_requirements.py && .venv/bin/pip install pytest
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest      # testes
 .venv/bin/python main.py                                  # rodar
 

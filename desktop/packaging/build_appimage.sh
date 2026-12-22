@@ -11,7 +11,7 @@ VENV_PYINSTALLER=".venv/bin/pyinstaller"
 APPIMAGETOOL="build-tools/appimagetool"
 
 if [ ! -x "$VENV_PY" ]; then
-    echo "error: $VENV_PY not found — run 'python3 -m venv .venv && .venv/bin/pip install -r requirements.txt' first" >&2
+    echo "error: $VENV_PY not found — run 'python3 -m venv .venv && .venv/bin/python packaging/install_requirements.py' first" >&2
     exit 1
 fi
 
@@ -44,6 +44,13 @@ for lib in libopus.so.0; do
         echo "warning: $lib not found on this machine — the AppImage will need it installed" >&2
     fi
 done
+
+RNNOISE="$("$VENV_PY" -c 'from openmic.rnnoise import library_path; print(library_path() or "")')"
+if [ -n "$RNNOISE" ]; then
+    ADD_BINARY_ARGS+=(--add-binary "$RNNOISE:.")
+else
+    echo "warning: RNNoise not installed — bundling without it" >&2
+fi
 
 echo "Bundling with PyInstaller..."
 rm -rf build dist OpenMic.spec

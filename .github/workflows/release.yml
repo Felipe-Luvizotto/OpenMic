@@ -79,7 +79,7 @@ jobs:
       - working-directory: desktop
         run: |
           python3 -m venv .venv
-          .venv/bin/pip install -r requirements.txt
+          .venv/bin/python packaging/install_requirements.py
 
       - name: Build AppImage
         working-directory: desktop

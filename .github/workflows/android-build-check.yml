@@ -8,6 +8,10 @@ on:
       - "mobile/**"
       - ".github/workflows/android-build-check.yml"
 
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest

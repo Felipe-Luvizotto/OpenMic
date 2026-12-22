@@ -17,6 +17,9 @@ SUPPORTED_LANGUAGES = ("en", "pt")
 _STRINGS: dict[str, dict[str, str]] = {
     "en": {
         "noise_suppression": "Background noise reduction",
+        "voice_only": "Strong noise reduction (voice only)",
+        "voice_only_hint": "Also removes typing and other sudden noises. "
+        "Turn it off for music, or if your voice gets cut off from far away.",
         "autostart": "Start with the system",
         "group_devices": "Paired devices",
         "confirm_title": "Confirm",
@@ -78,6 +81,9 @@ _STRINGS: dict[str, dict[str, str]] = {
     },
     "pt": {
         "noise_suppression": "Redução de ruído de fundo",
+        "voice_only": "Redução forte (só a voz)",
+        "voice_only_hint": "Também tira teclado e outros barulhos repentinos. "
+        "Desligue para música, ou se a voz cortar com o celular longe.",
         "autostart": "Iniciar com o sistema",
         "group_devices": "Dispositivos emparelhados",
         "confirm_title": "Confirmar",

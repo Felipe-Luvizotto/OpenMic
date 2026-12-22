@@ -11,9 +11,9 @@ import numpy as np
 from . import protocol
 from .audio_system import create_output
 from .jitter_buffer import JitterBuffer, PlayoutKind
-from .noise_suppression import NoiseSuppressor
 from .opus_codec import OpusDecoder, _OPUS_AVAILABLE
 from .pairing import PairingStore, verify_pairing
+from .rnnoise import create_suppressor
 from .stream_stats import StreamSnapshot, StreamStatsCollector
 
 _log = logging.getLogger(__name__)
@@ -46,7 +46,7 @@ class AudioBridge:
         self._output = None
         self._opus_decoder: Optional[OpusDecoder] = None
         self._gain: float = 1.0
-        self._noise_suppressor = NoiseSuppressor(frame_size=protocol.OPUS_FRAME_SAMPLES)
+        self._noise_suppressor = create_suppressor(frame_size=protocol.OPUS_FRAME_SAMPLES)
         # Processed PCM not yet handed to the output: Opus frames are 20 ms
         # and the output asks for less than that at a time.
         self._ready = b""
@@ -90,6 +90,13 @@ class AudioBridge:
     def noise_suppression_enabled(self, value: bool) -> None:
         self._noise_suppressor.enabled = value
         _log.debug("Noise suppression %s", "enabled" if value else "disabled")
+
+    def set_voice_only(self, voice_only: bool) -> None:
+        """Whether noise reduction removes all but speech, or steady noise only."""
+        suppressor = create_suppressor(protocol.OPUS_FRAME_SAMPLES, voice_only)
+        suppressor.enabled = self.noise_suppression_enabled
+        # The output thread picks the new one up on its next frame.
+        self._noise_suppressor = suppressor
 
     @property
     def level(self) -> float:

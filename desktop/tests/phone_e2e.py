@@ -44,7 +44,7 @@ def adb(*args: str, binary: bool = False):
 
 
 class Beeper(threading.Thread):
-    """Beeps rather than a steady tone, which noise suppression removes."""
+    """Beeps, which would be lost to noise reduction if it were left on."""
 
     def __init__(self, folder: Path):
         super().__init__(daemon=True)
@@ -62,7 +62,8 @@ class Beeper(threading.Thread):
         ]) == 0
         sys.path.insert(0, str(folder))
         t = np.arange(RATE * 6 // 10) / RATE
-        beep = 16000 * np.sin(2 * np.pi * BEEP_HZ * t) * (t < 0.3)
+        # As loud as a voice: twice that must still fit below the maximum.
+        beep = 5000 * np.sin(2 * np.pi * BEEP_HZ * t) * (t < 0.3)
         self._pcm = beep.astype(np.int16).tobytes()
         self.sent = 0
 
@@ -137,6 +138,19 @@ class Phone:
         self._tap(self.wait_text(pattern))
         pump(1)
 
+    def slide(self, to_end: bool) -> None:
+        """Move the only slider on screen to one of its ends."""
+        self.wait_text("Microphone volume")
+        slider = next(n for n in self._nodes() if n.get("class") == "android.widget.SeekBar")
+        left, top, right, bottom = map(int, re.findall(r"\d+", slider.get("bounds")))
+        # The node is only as big as the handle, so drag it. The slider stops
+        # at its end, a little before the edge of the screen.
+        width = int(re.findall(r"(\d+)x\d+", adb("shell", "wm", "size"))[-1])
+        y = str((top + bottom) // 2)
+        end = str(width - 40 if to_end else 40)
+        adb("shell", "input", "swipe", str((left + right) // 2), y, end, y, "600")
+        pump(2)
+
     def submit(self, index: int, value: str) -> None:
         """Type into a field and press the keyboard's action key."""
         fields = [n for n in self._nodes() if n.get("class") == "android.widget.EditText"]
@@ -181,6 +195,11 @@ def record(seconds: float) -> bytes:
         recorder.wait()
         file.seek(0)
         return file.read()
+
+
+def loudness() -> float:
+    """Peak of the beeps on the virtual microphone, ignoring stray samples."""
+    return float(np.percentile(np.abs(np.frombuffer(record(3), np.int16).astype(float)), 95))
 
 
 def wait_for_beeps(timeout: float) -> None:
@@ -232,6 +251,7 @@ def main() -> None:
     app = QApplication([])
     app.setStyle("Fusion")
     window = desktop.MainWindow()
+    window._noise_suppression_checkbox.setChecked(False)
     window.show()
     phone = Phone()
     shots = 0
@@ -278,6 +298,19 @@ def main() -> None:
         screenshot("muted")
         phone.tap("^Unmute$")
         wait_for_beeps(15)
+
+        log("Microphone volume")
+        usual = loudness()
+        phone.slide(to_end=False)
+        phone.wait_text("^20%$")
+        quiet = loudness()
+        phone.slide(to_end=True)
+        phone.wait_text("^200%$")
+        loud = loudness()
+        log(f"  20%: {quiet:.0f}, 100%: {usual:.0f}, 200%: {loud:.0f}")
+        assert quiet < usual * 0.5, "lowering the volume did nothing"
+        assert loud > usual * 1.3, "raising the volume did nothing"
+        screenshot("volume")
 
         log("Screen off")
         adb("shell", "input", "keyevent", "KEYCODE_SLEEP")

@@ -40,6 +40,7 @@ from openmic.discovery import ServiceAdvertiser
 from openmic.i18n import detect_language, set_language, tr
 from openmic.net_ifaces import get_local_ips
 from openmic.pairing import PairingStore
+from openmic.rnnoise import library_path as rnnoise_library
 from openmic.server import KEEPALIVE_INTERVAL, AudioBridge, run_server
 from openmic.settings import Settings
 from openmic.stream_stats import StreamSnapshot
@@ -395,6 +396,15 @@ class MainWindow(QWidget):
 
     def _build_advanced_card(self) -> QFrame:
         card, layout = self._card()
+        self._voice_only_checkbox = Switch(tr("voice_only"), self._theme)
+        self._voice_only_checkbox.setChecked(self._settings.voice_only)
+        self._voice_only_checkbox.setToolTip(tr("voice_only_hint"))
+        self._voice_only_checkbox.toggled.connect(self._on_voice_only_toggled)
+        self._voice_only_checkbox.setVisible(rnnoise_library() is not None)
+        if not self._settings.voice_only:
+            self._bridge.set_voice_only(False)
+        layout.addWidget(self._voice_only_checkbox)
+
         self._autostart_checkbox = Switch(tr("autostart"), self._theme)
         self._autostart_checkbox.setChecked(desktop_entry.is_autostart_enabled())
         self._autostart_checkbox.toggled.connect(self._on_autostart_toggled)
@@ -654,6 +664,10 @@ class MainWindow(QWidget):
         self._bridge.gain = value / 100.0
         self._gain_label.setText(f"{value}%")
         self._settings.gain_percent = value
+
+    def _on_voice_only_toggled(self, checked: bool) -> None:
+        self._bridge.set_voice_only(checked)
+        self._settings.voice_only = checked
 
     def _on_noise_suppression_toggled(self, checked: bool) -> None:
         self._bridge.noise_suppression_enabled = checked
