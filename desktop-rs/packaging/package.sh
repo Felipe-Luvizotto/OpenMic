@@ -26,7 +26,11 @@ fi
 # Nobody builds the library for Intel Macs: they get the smaller model inside
 # the program.
 if [ "$name" != openmic-macos-x86_64 ]; then
-python3 -m pip download --quiet --no-deps --only-binary :all: --dest "$folder/wheel" pyrnnoise==0.4.6
+# On a Mac, pip only offers what fits the one building; this library asks for
+# macOS 26, and older ones fall back to the smaller model.
+platform=()
+[ "$name" != openmic-macos-aarch64 ] || platform=(--platform macosx_26_0_universal2)
+python3 -m pip download --quiet --no-deps --only-binary :all: ${platform[@]+"${platform[@]}"} --dest "$folder/wheel" pyrnnoise==0.4.6
 python3 - "$folder" <<'PY'
 import sys, zipfile
 from pathlib import Path

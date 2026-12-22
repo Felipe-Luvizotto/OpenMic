@@ -34,7 +34,7 @@ jobs:
           - { os: ubuntu-22.04, name: openmic-linux-x86_64 }
           - { os: ubuntu-22.04-arm, name: openmic-linux-aarch64 }
           - { os: windows-latest, name: openmic-windows-x86_64 }
-          - { os: macos-latest, name: openmic-macos-aarch64 }
+          - { os: macos-15, name: openmic-macos-aarch64 }
           - { os: macos-15-intel, name: openmic-macos-x86_64 }
     runs-on: ${{ matrix.os }}
     defaults:
