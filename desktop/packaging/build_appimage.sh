@@ -28,12 +28,12 @@ if [ ! -x "$APPIMAGETOOL" ]; then
     chmod +x "$APPIMAGETOOL"
 fi
 
-# opuslib and sounddevice both dlopen their C library by name at runtime, so
-# PyInstaller has no import to follow and bundles neither. Without these the
-# AppImage only runs on hosts that already have libopus/PortAudio installed —
-# and opuslib raises during import when libopus is missing.
+# opuslib dlopens libopus by name at runtime, so PyInstaller has no import to
+# follow and doesn't bundle it. Without it the AppImage only plays audio on
+# hosts that already have libopus installed. (libpulse-simple is left to the
+# host on purpose: it has to match the running audio server's libpulse.)
 ADD_BINARY_ARGS=()
-for lib in libopus.so.0 libportaudio.so.2; do
+for lib in libopus.so.0; do
     # No early `exit` in awk: closing the pipe kills ldconfig with SIGPIPE,
     # which `set -o pipefail` turns into a failed build.
     path="$(ldconfig -p | awk -v lib="$lib" '$1 == lib && !seen { print $NF; seen = 1 }')"

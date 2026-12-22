@@ -20,6 +20,7 @@ AUTOSTART_DIR = Path.home() / ".config" / "autostart"
 APPLICATIONS_DIR = Path.home() / ".local" / "share" / "applications"
 ICONS_DIR = Path.home() / ".local" / "share" / "icons"
 INSTALLED_ICON_PATH = ICONS_DIR / "openmic.png"
+SYSTEM_ICON_PATH = Path("/usr/share/icons/hicolor/256x256/apps/openmic.png")
 
 
 def resolve_icon_path() -> Path:
@@ -33,7 +34,9 @@ def resolve_icon_path() -> Path:
         candidate = Path(appdir) / "openmic.png"
         if candidate.exists():
             return candidate
-    return APP_DIR / "packaging" / "appimage" / "openmic.png"
+    source_icon = APP_DIR / "packaging" / "appimage" / "openmic.png"
+    # The .deb and Arch packages install the icon system-wide instead.
+    return source_icon if source_icon.exists() else SYSTEM_ICON_PATH
 
 
 ICON_PATH = resolve_icon_path()

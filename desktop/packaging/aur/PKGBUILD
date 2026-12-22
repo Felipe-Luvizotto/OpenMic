@@ -13,13 +13,11 @@ license=('MIT')
 depends=(
   'python'
   'pyside6'
-  'python-sounddevice'
   'python-numpy'
   'python-zeroconf'
   'python-cryptography'
   'python-keyring'
   'opus'
-  'portaudio'
   # pactl, used to create the virtual microphone
   'libpulse'
   # From the AUR, not the official repos. Not optional: the phone streams

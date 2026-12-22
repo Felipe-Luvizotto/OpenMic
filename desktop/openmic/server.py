@@ -2,27 +2,18 @@
 
 import asyncio
 import logging
-import queue
 import struct
-import threading
 import time as _time
 from typing import Callable, Optional
 
 import numpy as np
 
-from .native_libs import library_fallback
-
-# sounddevice locates libportaudio through find_library() at import time, so
-# the bundled copy has to be visible for that call or a frozen build only
-# works on hosts that happen to have PortAudio installed system-wide.
-with library_fallback("portaudio"):
-    import sounddevice as sd
-
 from . import protocol
-from .jitter_buffer import JitterBuffer
+from .jitter_buffer import JitterBuffer, PlayoutKind
 from .noise_suppression import NoiseSuppressor
 from .opus_codec import OpusDecoder, _OPUS_AVAILABLE
 from .pairing import PairingStore, verify_pairing
+from .pulse_output import PulseOutput
 from .stream_stats import StreamSnapshot, StreamStatsCollector
 
 _log = logging.getLogger(__name__)
@@ -32,64 +23,66 @@ _log = logging.getLogger(__name__)
 # lease can't be inherited mid-call.
 AUDIO_SOURCE_TTL = 60.0
 
+MAX_CONCEALED_FRAMES = 5  # 100 ms
+
+# One-byte tags so the jitter buffer can carry either codec.
+_RAW_PCM = b"P"
+_OPUS = b"O"
+
 
 class AudioBridge:
-    """Feeds received PCM chunks into an output stream targeting the virtual sink."""
+    """Turns received audio packets into a steady stream for the virtual sink.
+
+    The network thread only files packets into the jitter buffer; decoding and
+    processing happen in ``render``, on the output thread, at the moment the
+    audio is needed. Nothing queues up in between, so the only delay is the
+    one the jitter buffer decided on.
+    """
 
     def __init__(self, sink_device_name: str):
         self._sink_device_name = sink_device_name
-        self._queue: "queue.Queue[bytes]" = queue.Queue(maxsize=100)
-        self._stream: Optional[sd.RawOutputStream] = None
+        self._output: Optional[PulseOutput] = None
         self._opus_decoder: Optional[OpusDecoder] = None
         self._gain: float = 1.0
-        self._gain_lock = threading.Lock()
         self._noise_suppressor = NoiseSuppressor(frame_size=protocol.OPUS_FRAME_SAMPLES)
-        # Leftover PCM bytes not yet consumed by the audio callback. Opus frames
-        # (960 samples) and PortAudio's callback size rarely align, so we resample
-        # through a partial-frame accumulator instead of truncating each chunk
-        # (which dropped most of every Opus frame).
-        self._fragment = b""
-        self._fragment_lock = threading.Lock()
-        self._packet_count = 0
-        # Ordering/loss handling lives in front of the decoder: UDP delivers
-        # frames out of order and drops them, and both are audible if fed
-        # straight through in arrival order.
+        # Processed PCM not yet handed to the output: Opus frames are 20 ms
+        # and the output asks for less than that at a time.
+        self._ready = b""
         self._jitter = JitterBuffer()
         self._stream_stats = StreamStatsCollector(frame_ms=protocol.OPUS_FRAME_SIZE_MS)
+        self._concealed_run = 0
         self._last_pcm_frame_len = protocol.OPUS_FRAME_SAMPLES * protocol.SAMPLE_WIDTH
+        self._level = 0.0
+        # Called (from the output thread) if the audio server goes away.
+        self.on_output_error: Optional[Callable[[str], None]] = None
 
     def start_output(self) -> None:
-        # PortAudio caches its device list at init time, so a sink created after this
-        # process started (which is always, since we create it ourselves) is invisible
-        # until we force it to rescan.
-        sd._terminate()
-        sd._initialize()
-        device_index = self._find_device_index(self._sink_device_name)
-        self._stream = sd.RawOutputStream(
-            samplerate=protocol.SAMPLE_RATE,
-            channels=protocol.CHANNELS,
-            dtype="int16",
-            device=device_index,
-            callback=self._audio_callback,
-        )
-        self._stream.start()
-
         if _OPUS_AVAILABLE:
             self._opus_decoder = OpusDecoder()
             _log.info("Opus decoder ready")
         else:
             _log.warning("Opus decoder unavailable — only raw PCM will work")
+        output = PulseOutput(
+            self._sink_device_name,
+            protocol.SAMPLE_RATE,
+            self.render,
+            on_error=self._output_failed,
+        )
+        output.start()
+        self._output = output
+
+    def _output_failed(self, message: str) -> None:
+        if self.on_output_error is not None:
+            self.on_output_error(message)
 
     @property
     def gain(self) -> float:
-        with self._gain_lock:
-            return self._gain
+        return self._gain
 
     @gain.setter
     def gain(self, value: float) -> None:
         # Clamp between 0.0 and 5.0 (0% to 500%)
-        with self._gain_lock:
-            self._gain = max(0.0, min(5.0, value))
+        self._gain = max(0.0, min(5.0, value))
         _log.debug("Gain set to %.2f", self._gain)
 
     @property
@@ -100,6 +93,11 @@ class AudioBridge:
     def noise_suppression_enabled(self, value: bool) -> None:
         self._noise_suppressor.enabled = value
         _log.debug("Noise suppression %s", "enabled" if value else "disabled")
+
+    @property
+    def level(self) -> float:
+        """Peak of the audio being played right now, 0.0 to 1.0."""
+        return self._level
 
     def stats(self) -> StreamSnapshot:
         """Current stream quality. Called from the UI thread once a second."""
@@ -112,113 +110,121 @@ class AudioBridge:
             buffer_ms=self._jitter.pending * protocol.OPUS_FRAME_SIZE_MS,
         )
 
+    def begin_stream(self) -> None:
+        """A phone just (re)connected: its sequence counter starts over."""
+        self._jitter.reset()
+
     def push_pcm(self, sequence: int, pcm: bytes) -> None:
-        """Queue a raw PCM16 frame (legacy path, no codec involved)."""
-        if pcm:
-            self._last_pcm_frame_len = len(pcm)
+        """File a raw PCM16 frame (legacy path, no codec involved)."""
         self._stream_stats.record_packet(len(pcm))
-        for frame in self._jitter.push(sequence, pcm):
-            # Nothing to reconstruct from without a codec, so a lost frame is
-            # silence — still better than shifting every later frame earlier.
-            self._play(frame if frame is not None else b"\x00" * self._last_pcm_frame_len)
+        self._jitter.push(sequence, _RAW_PCM + pcm)
 
     def push_opus(self, sequence: int, opus_data: bytes) -> None:
-        """Decode one Opus frame (in sequence order) into the playout queue."""
+        """File one Opus frame."""
         if self._opus_decoder is None:
             _log.debug("Opus frame received but decoder unavailable")
             return
         self._stream_stats.record_packet(len(opus_data))
-        for frame in self._jitter.push(sequence, opus_data):
-            try:
-                pcm = (
-                    self._opus_decoder.decode(frame)
-                    if frame is not None
-                    else self._opus_decoder.decode_lost()
-                )
-            except Exception:
-                # A corrupt/hostile Opus frame raises an opuslib exception. Drop
-                # the frame instead of letting it escape to asyncio and spam the
-                # log.
-                _log.debug("Dropping undecodable Opus frame")
-                continue
-            if pcm is not None:
-                self._play(pcm)
+        self._jitter.push(sequence, _OPUS + opus_data)
 
-    def _play(self, pcm: bytes) -> None:
-        # Runs in packet-arrival order (single asyncio loop thread), which is
-        # what the suppressor's overlap-add state requires — never call this
-        # concurrently from more than one thread.
-        self._packet_count += 1
-        if self._packet_count % 100 == 1:
-            samples = np.frombuffer(pcm, dtype=np.int16)
-            rms = float(np.sqrt(np.mean(samples.astype(np.float64) ** 2))) if len(samples) else 0.0
-            _log.info("Audio packet #%d: %d bytes, input RMS=%.1f", self._packet_count, len(pcm), rms)
-        processed = self._noise_suppressor.process(pcm)
-        if not processed:
-            return  # still filling the analysis window; nothing ready yet
+    def render(self, needed: int) -> bytes:
+        """Exactly ``needed`` bytes of audio. Output thread only."""
+        while len(self._ready) < needed:
+            pcm = self._next_pcm()
+            if pcm is None:
+                # No stream: hand over what is left, padded with silence.
+                chunk = self._ready.ljust(needed, b"\x00")
+                self._ready = b""
+                break
+            self._ready += self._noise_suppressor.process(pcm)
+        else:
+            chunk, self._ready = self._ready[:needed], self._ready[needed:]
+        return self._finish(chunk)
+
+    def _next_pcm(self) -> Optional[bytes]:
+        """The next frame of audio, or None while there is no stream."""
+        slot = self._jitter.pop()
+        if slot.kind is PlayoutKind.IDLE:
+            return None
+        if slot.kind is PlayoutKind.FRAME:
+            pcm = self._decode(slot.payload)
+            if pcm is not None:
+                self._concealed_run = 0
+                if slot.merge_with is not None:
+                    following = self._decode(slot.merge_with)
+                    if following is not None:
+                        pcm = crossfade(pcm, following)
+                return pcm
+        return self._conceal()
+
+    def _decode(self, tagged: bytes) -> Optional[bytes]:
+        kind, payload = tagged[:1], tagged[1:]
+        if kind == _RAW_PCM:
+            # Phones only ever send whole samples; an odd tail is corruption.
+            pcm = payload[: len(payload) // 2 * 2]
+            if not pcm:
+                return None
+            self._last_pcm_frame_len = len(pcm)
+            return pcm
+        if self._opus_decoder is None:
+            return None
         try:
-            self._queue.put_nowait(processed)
-        except queue.Full:
-            pass  # falling behind: drop this chunk rather than build up latency
+            return self._opus_decoder.decode(payload)
+        except Exception:
+            # A corrupt/hostile Opus frame raises an opuslib exception; treat
+            # it like a frame that never arrived.
+            _log.debug("Concealing undecodable Opus frame")
+            return None
+
+    def _conceal(self) -> bytes:
+        self._concealed_run += 1
+        # libopus extrapolates convincingly for a few frames and turns into a
+        # drone after that.
+        if self._opus_decoder is not None and self._concealed_run <= MAX_CONCEALED_FRAMES:
+            try:
+                pcm = self._opus_decoder.decode_lost()
+                if pcm:
+                    return pcm
+            except Exception:
+                _log.debug("Concealment failed, playing silence")
+        return b"\x00" * self._last_pcm_frame_len
+
+    def _finish(self, chunk: bytes) -> bytes:
+        """Apply gain and measure the result."""
+        samples = np.frombuffer(chunk, dtype=np.int16)
+        gain = self._gain
+        if gain != 1.0:
+            scaled = (samples.astype(np.float32) * gain).clip(-32768.0, 32767.0)
+            samples = scaled.astype(np.int16)
+            chunk = samples.tobytes()
+        peak = float(np.abs(samples.astype(np.int32)).max()) / 32768.0 if len(samples) else 0.0
+        # Jump up instantly, fall back over ~200 ms, so the UI can sample this
+        # at its own pace without missing a syllable.
+        self._level = max(peak, self._level * 0.85)
+        return chunk
 
     def stop_output(self) -> None:
-        if self._stream is not None:
-            self._stream.stop()
-            self._stream.close()
-            self._stream = None
-        with self._fragment_lock:
-            self._fragment = b""
+        if self._output is not None:
+            self._output.stop()
+            self._output = None
+        self._ready = b""
+        self._concealed_run = 0
+        self._level = 0.0
         self._noise_suppressor.reset()
         self._jitter.reset()
         self._stream_stats.reset()
 
-    def _apply_gain(self, data: bytes) -> bytes:
-        """Apply gain to int16 PCM data. Returns new bytes."""
-        if self._gain == 1.0:
-            return data
-        with self._gain_lock:
-            gain = self._gain
-        samples = np.frombuffer(data, dtype=np.int16).astype(np.float32)
-        scaled = (samples * gain).clip(-32768.0, 32767.0).astype(np.int16)
-        return scaled.tobytes()
 
-    def _audio_callback(self, outdata, frames, time_info, status):
-        needed = frames * protocol.SAMPLE_WIDTH * protocol.CHANNELS
-        with self._fragment_lock:
-            pending = self._fragment
-            while len(pending) < needed:
-                try:
-                    pending += self._queue.get_nowait()
-                except queue.Empty:
-                    break
-            self._fragment, chunk = AudioBridge.reassemble(
-                pending, b"", needed
-            )
-        # Gaps (queue underrun or a leftover tail) are silence.
-        if len(chunk) < needed:
-            chunk = chunk + b"\x00" * (needed - len(chunk))
-        outdata[:] = self._apply_gain(chunk)
-
-    @staticmethod
-    def reassemble(existing: bytes, incoming: bytes, needed: int):
-        """Pull the next fixed-size frame from the PCM backlog.
-
-        Returns (leftover, frame) where leftover retains every byte not
-        consumed by THIS frame — including any extra full frames that arrived
-        in the same batch. Callers splice `leftover` back for the next callback
-        so nothing is ever dropped. Testable without PortAudio.
-        """
-        pending = existing + incoming
-        if len(pending) < needed:
-            return pending, b""
-        return pending[needed:], pending[:needed]
-
-    @staticmethod
-    def _find_device_index(name_substring: str) -> int:
-        for index, device in enumerate(sd.query_devices()):
-            if name_substring.lower() in device["name"].lower() and device["max_output_channels"] > 0:
-                return index
-        raise RuntimeError(f"output device matching '{name_substring}' not found")
+def crossfade(first: bytes, second: bytes) -> bytes:
+    """Blend two consecutive frames into the duration of one."""
+    a = np.frombuffer(first, dtype=np.int16).astype(np.float32)
+    b = np.frombuffer(second, dtype=np.int16).astype(np.float32)
+    length = min(len(a), len(b))
+    fade_in = np.linspace(0.0, 1.0, length, dtype=np.float32)
+    # Starts exactly like ``first`` and ends exactly like ``second``, so both
+    # neighbours still join up without a click.
+    mixed = a[:length] * (1.0 - fade_in) + b[len(b) - length :] * fade_in
+    return mixed.astype(np.int16).tobytes()
 
 
 class _MicServerProtocol(asyncio.DatagramProtocol):
@@ -243,6 +249,7 @@ class _MicServerProtocol(asyncio.DatagramProtocol):
         # on the LAN could push audio straight into the virtual microphone by
         # sending an AUDIO datagram to the port, no credentials involved.
         self._audio_sources: dict[tuple, float] = {}
+        self._source_device_id = b""
         self._unauthorized_audio = 0
 
     def connection_made(self, transport):
@@ -266,8 +273,8 @@ class _MicServerProtocol(asyncio.DatagramProtocol):
                 if self._accept_audio_from(addr):
                     self._bridge.push_opus(sequence, opus_data)
             elif packet_type == protocol.BYE:
-                self._audio_sources.pop(addr, None)
-                if self._on_bye:
+                # Only the phone we are listening to can end the session.
+                if self._audio_sources.pop(addr, None) is not None and self._on_bye:
                     self._on_bye(addr)
             elif packet_type == protocol.PAIR_RESP:
                 self._handle_pair_response(addr, payload)
@@ -293,7 +300,12 @@ class _MicServerProtocol(asyncio.DatagramProtocol):
         """
         last_seen = self._audio_sources.get(addr)
         now = _time.monotonic()
-        if last_seen is None or last_seen + AUDIO_SOURCE_TTL < now:
+        if (
+            last_seen is None
+            or last_seen + AUDIO_SOURCE_TTL < now
+            # Unpaired from the desktop while it was streaming.
+            or self._store.get(self._source_device_id) is None
+        ):
             self._audio_sources.pop(addr, None)
             self._unauthorized_audio += 1
             # One line per burst, not per packet: an unauthorized sender
@@ -308,8 +320,14 @@ class _MicServerProtocol(asyncio.DatagramProtocol):
         self._audio_sources[addr] = now
         return True
 
-    def _authorize_audio_source(self, addr) -> None:
+    def _authorize_audio_source(self, addr, device_id: bytes) -> None:
+        # One microphone, one source: the phone that connected last takes
+        # over. Two phones interleaving their sequence numbers would only
+        # produce noise.
+        self._audio_sources.clear()
         self._audio_sources[addr] = _time.monotonic()
+        self._source_device_id = device_id
+        self._bridge.begin_stream()
 
     def _handle_hello(self, addr, payload) -> None:
         # payload is (version, device_id, auth_token, name)
@@ -320,7 +338,7 @@ class _MicServerProtocol(asyncio.DatagramProtocol):
             if verify_pairing(device_id, auth_token, self._store):
                 stored_name = self._store.get_name(device_id) or name
                 _log.info("Trusted device connected: %s (%s)", stored_name, addr[0])
-                self._authorize_audio_source(addr)
+                self._authorize_audio_source(addr, device_id)
                 if self._on_hello:
                     self._on_hello(addr, stored_name, version, device_id, auth_token)
                 # Reply so the phone's connect handshake resolves. pack_hello has
@@ -377,7 +395,7 @@ class _MicServerProtocol(asyncio.DatagramProtocol):
         # Send ACK with credentials
         ack = protocol.pack_pair_ack(device_id, auth_token)
         self.transport.sendto(ack, addr)
-        self._authorize_audio_source(addr)
+        self._authorize_audio_source(addr, device_id)
         _log.info("Device paired successfully: %s (%s)", pending["device_name"], addr[0])
 
         # Notify UI

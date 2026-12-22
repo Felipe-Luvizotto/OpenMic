@@ -1,151 +1,156 @@
-"""Tests for the AudioBridge chunk->frame remapping (no PortAudio needed)."""
+"""Tests for AudioBridge.render: packets in, a gapless PCM stream out."""
 
 import unittest
+from unittest.mock import patch
 
-from openmic.server import AudioBridge
+import numpy as np
 
+from openmic.server import MAX_CONCEALED_FRAMES, AudioBridge, crossfade
 
-class TestReassemble(unittest.TestCase):
-    def test_exact_fit(self):
-        leftover, frame = AudioBridge.reassemble(b"", b"abcdef", 2)
-        self.assertEqual(leftover, b"cdef")
-        self.assertEqual(frame, b"ab")
-
-    def test_partial_returns_empty(self):
-        leftover, frame = AudioBridge.reassemble(b"", b"abcde", 2)
-        # "abcde" has two full frames ("ab","cd") then tail "e". Only one frame
-        # is pulled per call; the rest stays in the leftover buffer.
-        self.assertEqual(leftover, b"cde")
-        self.assertEqual(frame, b"ab")
-
-    def test_opus_frame_split_and_carry(self):
-        # Opus frame (1920 B) arrives while needing 512 B/frame.
-        frame = bytes((i % 256 for i in range(1920)))
-        leftover, out = AudioBridge.reassemble(b"", frame, 512)
-        self.assertEqual(out, frame[:512])
-        self.assertEqual(len(leftover), 1920 - 512)
-
-        # Walk the rest down to the final partial tail, one 512-byte frame at
-        # a time, without loss. The leftover tail (< needed) is retained.
-        total = len(leftover)
-        zero_size = 0
-        while leftover and zero_size < 4:
-            before = len(leftover)
-            leftover, _ = AudioBridge.reassemble(leftover, b"", 512)
-            if len(leftover) == before:
-                zero_size += 1  # exhausted: only the <512 tail remains
-            else:
-                zero_size = 0
-        self.assertLess(len(leftover), 512)
-        self.assertEqual(len(leftover), 1920 % 512)  # 384
-        # Lossless: every byte retained (tail) + produced frames = 1920.
-        produced_total = (1920 - len(leftover)) // 512 * 512 + len(leftover)
-        self.assertEqual(produced_total, 1920)
-
-    def test_carry_from_previous_callback(self):
-        # Leftover from last callback joins the next batch.
-        leftover, out = AudioBridge.reassemble(b"xy", b"abcde", 3)
-        self.assertEqual(leftover, b"bcde")
-        self.assertEqual(out, b"xya")
-
-    def test_odd_count_kept(self):
-        leftover, frame = AudioBridge.reassemble(b"", b"ab", 4)
-        self.assertEqual(leftover, b"ab")
-        self.assertEqual(frame, b"")
+FRAME_SAMPLES = 960
+FRAME_BYTES = FRAME_SAMPLES * 2
 
 
-if __name__ == "__main__":
-    unittest.main()
+def frame(value: int) -> bytes:
+    return np.full(FRAME_SAMPLES, value, dtype=np.int16).tobytes()
+
 
 class _FakeDecoder:
-    """Stands in for libopus so these tests need no codec and no PortAudio."""
+    """Stands in for libopus: payload byte N decodes to a frame full of N."""
 
     def __init__(self):
         self.decoded = []
         self.concealed = 0
 
-    def decode(self, frame):
-        self.decoded.append(frame)
-        return b"P" + frame
+    def decode(self, payload):
+        self.decoded.append(payload[0])
+        return frame(payload[0])
 
     def decode_lost(self):
         self.concealed += 1
-        return b"CONCEALED"
+        return frame(-1)
 
 
 class _BridgeCase(unittest.TestCase):
     def setUp(self):
         self.bridge = AudioBridge(sink_device_name="test")
-        # The suppressor buffers half a frame and rewrites samples, which
-        # would obscure exactly what came out of the codec path.
+        # The suppressor rewrites samples, which would obscure exactly what
+        # came out of the codec path.
         self.bridge.noise_suppression_enabled = False
         self.decoder = _FakeDecoder()
         self.bridge._opus_decoder = self.decoder
 
-    def _played(self):
-        out = []
-        while True:
-            try:
-                out.append(self.bridge._queue.get_nowait())
-            except Exception:
-                return out
+    def _push(self, *sequences):
+        for sequence in sequences:
+            self.bridge.push_opus(sequence, bytes([sequence + 1]))
+
+    def _render_frames(self, count):
+        """First sample of each rendered 20 ms."""
+        return [
+            int(np.frombuffer(self.bridge.render(FRAME_BYTES), dtype=np.int16)[0])
+            for _ in range(count)
+        ]
 
 
 class TestOpusPlayout(_BridgeCase):
+    def test_silence_until_audio_arrives(self):
+        self.assertEqual(self.bridge.render(FRAME_BYTES), b"\x00" * FRAME_BYTES)
+
     def test_reordered_frames_are_played_in_sequence_order(self):
-        for sequence, payload in ((0, b"a"), (2, b"c"), (1, b"b"), (3, b"d"), (4, b"e")):
-            self.bridge.push_opus(sequence, payload)
-        # Default depth holds three frames back, so 0 and 1 have played and
-        # the reordered 1 landed in its own slot rather than after 2.
-        self.assertEqual(self.decoder.decoded, [b"a", b"b"])
+        self._push(0, 2, 1, 3)
+        self.assertEqual(self._render_frames(4), [1, 2, 3, 4])
 
     def test_lost_frame_is_concealed_instead_of_skipped(self):
-        for sequence in (0, 1, 2, 4, 5, 6, 7):
-            self.bridge.push_opus(sequence, bytes([sequence]))
-        # Frame 3 never arrived; the codec fills the hole rather than the
-        # queue jumping straight to frame 4.
-        self.assertEqual(self.decoder.concealed, 1)
-        self.assertIn(b"CONCEALED", self._played())
+        self._push(0, 1, 3, 4)
+        self.assertEqual(self._render_frames(5), [1, 2, -1, 4, 5])
 
-    def test_duplicate_frame_is_decoded_once(self):
-        for sequence in (0, 1, 1, 2, 3, 4):
-            self.bridge.push_opus(sequence, bytes([sequence]))
-        self.assertEqual(len(self.decoder.decoded), len(set(self.decoder.decoded)))
+    def test_output_may_ask_for_less_than_a_frame(self):
+        self._push(0, 1)
+        chunks = [self.bridge.render(FRAME_BYTES // 4) for _ in range(8)]
+        self.assertEqual(b"".join(chunks), frame(1) + frame(2))
+
+    def test_concealment_fades_to_silence_in_a_long_gap(self):
+        self._push(0, 1)
+        played = self._render_frames(2 + MAX_CONCEALED_FRAMES + 3)
+        self.assertEqual(self.decoder.concealed, MAX_CONCEALED_FRAMES)
+        self.assertEqual(played[-3:], [0, 0, 0])
+
+    def test_reconnected_phone_is_heard_right_away(self):
+        self._push(50, 51)
+        self._render_frames(2)
+        self.bridge.begin_stream()
+        self._push(0, 1)
+        self.assertEqual(self._render_frames(1), [1])
 
     def test_frames_without_a_decoder_are_ignored(self):
         self.bridge._opus_decoder = None
-        self.bridge.push_opus(0, b"a")
-        self.assertEqual(self._played(), [])
+        self._push(0, 1, 2)
+        self.assertEqual(self._render_frames(1), [0])
 
     def test_undecodable_frame_does_not_break_the_stream(self):
-        def explode(frame):
+        def explode(payload):
             raise RuntimeError("corrupt frame")
 
         self.decoder.decode = explode
-        for sequence in range(6):
-            self.bridge.push_opus(sequence, bytes([sequence]))
-        self.assertEqual(self._played(), [])  # dropped, not raised
+        self._push(0, 1)
+        self.assertEqual(self._render_frames(2), [-1, -1])
 
 
 class TestPcmPlayout(_BridgeCase):
+    def setUp(self):
+        super().setUp()
+        self.bridge._opus_decoder = None
+
     def test_lost_pcm_frame_becomes_silence_of_the_same_length(self):
-        frame = b"\x01\x02" * 480
-        for sequence in (0, 1, 2, 4, 5, 6, 7):
-            self.bridge.push_pcm(sequence, frame)
-        played = self._played()
-        self.assertIn(b"\x00" * len(frame), played)
+        for sequence in (0, 1, 3, 4):
+            self.bridge.push_pcm(sequence, frame(7))
+        self.assertEqual(self._render_frames(5), [7, 7, 0, 7, 7])
+
+    def test_truncated_packets_do_not_stop_the_output(self):
+        for sequence, payload in enumerate((b"", b"\x01", b"\x01\x02\x03")):
+            self.bridge.push_pcm(sequence, payload)
+        self.assertEqual(len(self.bridge.render(FRAME_BYTES)), FRAME_BYTES)
+
+
+class TestLevelsAndStats(_BridgeCase):
+    def test_gain_scales_and_clips(self):
+        self.bridge.push_opus(0, b"\x64")
+        self.bridge.push_opus(1, b"\x64")
+        self.bridge.gain = 2.0
+        self.assertEqual(self._render_frames(1), [200])
+
+    def test_level_rises_with_audio_and_decays_after(self):
+        self.assertEqual(self.bridge.level, 0.0)
+        with patch.object(self.decoder, "decode", return_value=frame(16384)):
+            self._push(0, 1)
+            self._render_frames(1)
+        self.assertAlmostEqual(self.bridge.level, 0.5, places=2)
+        self._render_frames(60)
+        self.assertLess(self.bridge.level, 0.01)
 
     def test_stats_report_loss_and_buffer_depth(self):
-        for sequence in (0, 1, 2, 4, 5, 6, 7):
-            self.bridge.push_pcm(sequence, b"\x00" * 1920)
+        self._push(0, 1, 3, 4, 5)
+        self._render_frames(3)
         stats = self.bridge.stats()
         self.assertEqual(stats.lost, 1)
-        self.assertEqual(stats.packets, 7)
+        self.assertEqual(stats.packets, 5)
         self.assertGreater(stats.loss_percent, 0.0)
         self.assertGreater(stats.buffer_ms, 0.0)
 
     def test_stop_output_clears_stream_state(self):
-        self.bridge.push_pcm(0, b"\x00" * 1920)
+        self._push(0)
         self.bridge.stop_output()
         self.assertEqual(self.bridge.stats().packets, 0)
         self.assertEqual(self.bridge.stats().buffer_ms, 0.0)
+
+
+class TestCrossfade(unittest.TestCase):
+    def test_joins_both_neighbours_without_a_jump(self):
+        mixed = np.frombuffer(crossfade(frame(1000), frame(-1000)), dtype=np.int16)
+        self.assertEqual(len(mixed), FRAME_SAMPLES)
+        self.assertEqual(mixed[0], 1000)
+        self.assertEqual(mixed[-1], -1000)
+
+
+if __name__ == "__main__":
+    unittest.main()

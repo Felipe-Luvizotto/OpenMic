@@ -1,5 +1,4 @@
-PySide6
-sounddevice
+PySide6-Essentials
 numpy
 zeroconf
 cryptography

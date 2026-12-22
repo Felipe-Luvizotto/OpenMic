@@ -48,18 +48,24 @@ The mobile app uses `opus_flutter`/`opus_dart` to encode; the desktop uses `opus
 Both audio packet types carry a 32-bit sequence number, and the desktop plays frames out
 in sequence order rather than arrival order:
 
-- **Reordering**: frames are held for 3 frames (60 ms) before playout, so a packet that
-  arrives after its successor still lands in its own slot.
+- **Adaptive buffering**: the output pulls one frame every 20 ms from a buffer that keeps a
+  small reserve (1 frame to start with). Running dry raises the reserve, up to 5 frames; ten
+  clean seconds lower it again. Frames beyond the reserve that sat unused for a second are
+  crossfaded away one at a time, and a backlog of more than 10 extra frames is dropped at
+  once, so a WiFi stall never leaves a lasting delay.
+- **Reordering**: a packet that arrives after its successor, but before its turn to play,
+  still lands in its own slot.
 - **Loss**: a frame that never arrives is concealed by libopus (`opus_decode` with a NULL
   packet reconstructs a plausible continuation). The legacy PCM path inserts silence of the
   same frame length instead, since there is no codec state to extrapolate from.
 - **Duplicates** are dropped; a frame that arrives after its playout point is dropped too
   (playing it late would stutter and shift every later frame).
-- **Resync**: a sequence jump larger than 100 frames is treated as a new stream (the phone
-  reconnected and restarted its counter) rather than 100 frames of loss.
+- **Resync**: a sequence jump larger than 100 frames, forwards or backwards, is treated as a new stream (the phone
+  reconnected and restarted its counter) rather than loss or late packets. A handshake also
+  starts a new stream.
 
-The desktop UI surfaces the resulting quality numbers live: bandwidth, loss percentage,
-interarrival jitter (RFC 3550 smoothing), buffer depth and packet counters.
+The desktop UI surfaces the resulting quality numbers live: bandwidth and loss percentage,
+with buffer depth and interarrival jitter (RFC 3550 smoothing) in the tooltip.
 
 ## Pairing flow (v1)
 
@@ -92,7 +98,8 @@ and counted (logged once per 100 drops, so a flood can't spam the log).
 Authorization is per source address and expires 60 s after the last packet from it, then
 refreshes on every accepted packet. Phones re-bind to a new source port on each reconnect
 and DHCP can move them to a new IP, so a permanent entry would keep accepting audio from
-whatever host later holds that address. `BYE` revokes it immediately.
+whatever host later holds that address. `BYE` revokes it immediately, as does unpairing the
+device on the desktop. Only one phone streams at a time: the last to connect takes over.
 
 Without this check, any host on the same WiFi could inject audio into the virtual
 microphone with no credentials at all.
@@ -148,5 +155,5 @@ a successful pairing are reused automatically on reconnect.
   in the `HELLO` reply would fix it.
 - No forward error correction. Opus supports in-band FEC, which would recover isolated
   losses better than concealment does.
-- Jitter buffer depth is fixed at 3 frames. Adapting it to measured jitter would trade
-  latency for robustness automatically instead of being a compile-time choice.
+- The phone can't tell that the desktop went away without a `BYE`: UDP gives no feedback, so
+  it keeps showing "on air". A periodic keep-alive from the desktop would fix it.

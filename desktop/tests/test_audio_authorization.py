@@ -129,6 +129,33 @@ class TestAuthorizedAudio(_AuthorizationCase):
         self._send_opus(self.phone, sequence=2)
         self.assertEqual(self.bridge.push_opus.call_count, 2)
 
+    def test_last_phone_to_connect_takes_over(self):
+        self.store.add(bytes(range(16)), bytes(range(16, 32)), "Second")
+        self._pair(self.phone)
+        second = ("10.0.0.6", 4001)
+        self.protocol.datagram_received(
+            p.pack_hello_paired(bytes(range(16)), bytes(range(16, 32)), "Second"), second
+        )
+        self._send_opus(self.phone)
+        self.bridge.push_opus.assert_not_called()
+        # ...and the phone that lost its turn can't end the new session.
+        self.protocol.datagram_received(p.pack_bye(), self.phone)
+        self.protocol._on_bye.assert_not_called()
+        self._send_opus(second)
+        self.bridge.push_opus.assert_called_once()
+
+    def test_unpairing_cuts_off_a_phone_that_is_streaming(self):
+        self._pair(self.phone)
+        self._send_opus(self.phone, sequence=1)
+        for device in self.store.list_all():
+            self.store.remove(bytes.fromhex(device["device_id"]))
+        self._send_opus(self.phone, sequence=2)
+        self.bridge.push_opus.assert_called_once()
+
+    def test_handshake_starts_a_fresh_stream(self):
+        self._pair(self.phone)
+        self.bridge.begin_stream.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
