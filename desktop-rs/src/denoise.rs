@@ -90,7 +90,7 @@ impl Denoiser {
         let mut clean = Vec::with_capacity(pcm.len() + STEP);
         let mut out = [0f32; STEP];
         let whole = self.waiting.len() / STEP * STEP;
-        for step in self.waiting[..whole].chunks_exact(STEP) {
+        for step in self.waiting[..whole].as_chunks::<STEP>().0 {
             match &mut self.model {
                 // Safety: both sides are STEP samples long.
                 Model::Full(full) => unsafe {

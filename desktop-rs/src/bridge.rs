@@ -194,7 +194,7 @@ impl Renderer {
             Frame::Opus(data) => self.decoder.decode(data),
             Frame::Pcm(data) if data.len() < 2 => None,
             Frame::Pcm(data) => {
-                Some(data.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect())
+                Some(data.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b)).collect())
             }
         }
     }

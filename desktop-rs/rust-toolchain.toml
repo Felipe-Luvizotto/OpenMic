@@ -1,0 +1,4 @@
+# Fixed, so a new compiler's opinions can't hold back an update.
+[toolchain]
+channel = "1.100.0"
+components = ["clippy"]

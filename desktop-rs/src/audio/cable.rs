@@ -58,8 +58,8 @@ impl Output {
                 move |out: &mut [i16], _| {
                     mono.resize(out.len() / 2, 0);
                     renderer.render(&bridge, &mut mono);
-                    for (pair, sample) in out.chunks_exact_mut(2).zip(&mono) {
-                        pair.fill(*sample);
+                    for (pair, sample) in out.as_chunks_mut::<2>().0.iter_mut().zip(&mono) {
+                        *pair = [*sample; 2];
                     }
                 },
                 move |error| match error.kind() {
