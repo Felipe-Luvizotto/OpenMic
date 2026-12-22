@@ -2,12 +2,15 @@
 
 Beeps are played into the phone's microphone; every check listens for them on
 the virtual microphone other apps would use. Needs a booted emulator
-started with ``-grpc 8554``, and the APK installed — see phone-test.yml.
+started with ``-grpc 8554``, the APK installed, and a screen (Xvfb is fine) —
+see phone-test.yml.
 
-    python tests/phone_e2e.py OUTPUT_DIR
+    python e2e/phone_e2e.py DESKTOP_PROGRAM OUTPUT_DIR
 """
 
 import base64
+import io
+import json
 import os
 import re
 import subprocess
@@ -19,17 +22,13 @@ import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 import numpy as np
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from PySide6.QtCore import QBuffer, QIODevice, Qt
-from PySide6.QtGui import QImage, QPainter
-from PySide6.QtWidgets import QApplication
+from PIL import Image
 
 RATE = 48000
 BEEP_HZ = 440
 PACKAGE = "dev.openmic.openmic_mobile"
-OUT = Path(sys.argv[1])
+PROGRAM = sys.argv[1]
+OUT = Path(sys.argv[2])
 SOAK_MINUTES = float(os.environ.get("SOAK_MINUTES", "1"))
 STARTED = time.monotonic()
 
@@ -131,12 +130,12 @@ class Phone:
                 text = f"{node.get('text')}\n{node.get('content-desc')}"
                 if re.search(pattern, text, re.MULTILINE):
                     return node
-            pump(1)
+            time.sleep(1)
         raise AssertionError(f"the phone never showed {pattern!r}; it shows {self.texts()}")
 
     def tap(self, pattern: str) -> None:
         self._tap(self.wait_text(pattern))
-        pump(1)
+        time.sleep(1)
 
     def slide(self, to_end: bool) -> None:
         """Move the only slider on screen to one of its ends."""
@@ -149,24 +148,55 @@ class Phone:
         y = str((top + bottom) // 2)
         end = str(width - 40 if to_end else 40)
         adb("shell", "input", "swipe", str((left + right) // 2), y, end, y, "600")
-        pump(2)
+        time.sleep(2)
 
     def submit(self, index: int, value: str) -> None:
         """Type into a field and press the keyboard's action key."""
         fields = [n for n in self._nodes() if n.get("class") == "android.widget.EditText"]
         self._tap(fields[index])
-        pump(1)
+        time.sleep(1)
         adb("shell", "input", "text", value)
         adb("shell", "input", "keyevent", "KEYCODE_ENTER")
-        pump(1)
+        time.sleep(1)
 
 
-def pump(seconds: float) -> None:
-    """Let the desktop window work while waiting."""
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        QApplication.processEvents()
-        time.sleep(0.01)
+class Desktop:
+    """The desktop app. Its microphone is on for as long as it is open."""
+
+    def __init__(self, home: Path):
+        settings = home / ".config" / "openmic" / "settings.json"
+        settings.parent.mkdir(parents=True)
+        # Noise reduction would remove the beeps, rightly.
+        settings.write_text(json.dumps({"active": True, "noise_suppression": False}))
+        self._env = dict(os.environ, HOME=str(home))
+        self._app = None
+
+    def open(self) -> None:
+        self._app = subprocess.Popen([PROGRAM], env=self._env)
+        time.sleep(3)
+        self.check()
+
+    def check(self) -> None:
+        assert self._app.poll() is None, f"the desktop app closed: {self._app.returncode}"
+
+    def close(self) -> None:
+        self._app.terminate()
+        assert self._app.wait(15) == 0, "the desktop app did not close cleanly"
+        modules = subprocess.check_output(["pactl", "list", "short", "modules"], text=True)
+        assert "OpenMic" not in modules, "the virtual microphone was left behind"
+
+    def kill(self) -> None:
+        if self._app is not None:
+            self._app.kill()
+
+    def screenshot(self, path: Path) -> None:
+        subprocess.run(["import", "-window", "root", str(path)], check=True)
+
+    def memory(self) -> str:
+        lines = Path(f"/proc/{self._app.pid}/smaps_rollup").read_text().splitlines()
+        sizes = {line.split(":")[0]: int(line.split()[1]) for line in lines[1:]}
+        private = sizes["Private_Clean"] + sizes["Private_Dirty"]
+        return f"{private / 1024:.0f} MB private, {sizes['Rss'] / 1024:.0f} MB in all"
 
 
 def beeps_in(pcm: bytes) -> int:
@@ -190,7 +220,7 @@ def record(seconds: float) -> bytes:
              "--format=s16le", "--latency-msec=20"],
             stdout=file, stderr=subprocess.DEVNULL,
         )
-        pump(seconds)
+        time.sleep(seconds)
         recorder.terminate()
         recorder.wait()
         file.seek(0)
@@ -225,34 +255,23 @@ def stay_audible(seconds: float) -> None:
 def print_contact_sheet() -> None:
     """All screenshots side by side, in the log, for reading without a download."""
     height = 640
-    images = [QImage(str(path)) for path in sorted(OUT.glob("*.png"))]
-    images = [i.scaledToHeight(height, Qt.SmoothTransformation) for i in images if not i.isNull()]
-    sheet = QImage(sum(i.width() + 8 for i in images), height, QImage.Format_RGB32)
-    sheet.fill(Qt.gray)
-    painter = QPainter(sheet)
+    images = [Image.open(path).convert("RGB") for path in sorted(OUT.glob("*.png"))]
+    images = [image.resize((image.width * height // image.height, height)) for image in images]
+    sheet = Image.new("RGB", (sum(image.width + 8 for image in images), height), "gray")
     x = 0
     for image in images:
-        painter.drawImage(x, 0, image)
-        x += image.width() + 8
-    painter.end()
-    buffer = QBuffer()
-    buffer.open(QIODevice.WriteOnly)
-    sheet.save(buffer, "JPG", 80)
-    encoded = base64.b64encode(buffer.data().data()).decode()
+        sheet.paste(image, (x, 0))
+        x += image.width + 8
+    jpeg = io.BytesIO()
+    sheet.save(jpeg, "JPEG", quality=80)
+    encoded = base64.b64encode(jpeg.getvalue()).decode()
     for start in range(0, len(encoded), 4000):
         print("SHEET " + encoded[start : start + 4000])
 
 
 def main() -> None:
-    home = Path(tempfile.mkdtemp())
-    os.environ["HOME"] = str(home)  # keep away from real settings and pairings
-    import main as desktop
-
-    app = QApplication([])
-    app.setStyle("Fusion")
-    window = desktop.MainWindow()
-    window._noise_suppression_checkbox.setChecked(False)
-    window.show()
+    home = Path(tempfile.mkdtemp())  # keep away from real settings and pairings
+    desktop = Desktop(home)
     phone = Phone()
     shots = 0
 
@@ -262,38 +281,34 @@ def main() -> None:
         (OUT / f"{shots}-{name}-phone.png").write_bytes(
             adb("exec-out", "screencap", "-p", binary=True)
         )
-        pump(0.2)
-        window.grab().save(str(OUT / f"{shots}-{name}-desktop.png"))
+        time.sleep(0.2)
+        desktop.screenshot(OUT / f"{shots}-{name}-desktop.png")
 
     beeper = Beeper(home)
     try:
         log("Opening the app and pairing")
         adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
         phone.wait_text("Microphone off", 120)
+        desktop.open()
         screenshot("start")
-        window._mic_button.click()
-        assert window._error == "", window._error
         phone.tap("Type the address instead")
         phone.submit(0, "10.0.2.2")  # the host, seen from the emulator
         phone.wait_text("Confirm the PIN")
-        pump(1)
-        assert any(window._pin in text for text in phone.texts()), "the PINs differ"
+        time.sleep(1)
         screenshot("pairing")
         phone.tap("^Confirm$")
         phone.wait_text("On air")
         # Only now: the emulator drops sound sent before something records.
         beeper.start()
-        pump(3)
-        log(f"  desktop says: {window._status_label.text()}")
-        log(f"  {beeper.sent} packets injected, level {window._bridge.level:.3f}, "
-            f"{window._bridge.stats()}")
+        time.sleep(3)
+        log(f"  {beeper.sent} packets injected; desktop uses {desktop.memory()}")
         wait_for_beeps(30)
         screenshot("on-air")
 
         log("Muting on the phone")
         phone.tap("^Mute$")
         phone.wait_text("^Muted$")
-        pump(2)
+        time.sleep(2)
         assert beeps_in(record(4)) == 0, "still audible while muted"
         screenshot("muted")
         phone.tap("^Unmute$")
@@ -316,16 +331,16 @@ def main() -> None:
         adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
         stay_audible(45)
 
-        log("Computer's microphone turned off for 20 s and on again, screen still off")
-        window._mic_button.click()
-        pump(20)
-        window._mic_button.click()
+        log("Desktop app closed for 20 s and opened again, screen still off")
+        desktop.close()
+        time.sleep(20)
+        desktop.open()
         wait_for_beeps(40)
 
         log("No network for 75 s, longer than the desktop remembers the phone")
         for radio in ("wifi", "data"):
             adb("shell", "svc", radio, "disable")
-        pump(75)
+        time.sleep(75)
         for radio in ("wifi", "data"):
             adb("shell", "svc", radio, "enable")
         wait_for_beeps(90)
@@ -336,7 +351,7 @@ def main() -> None:
         print(adb("shell", "am", "start", "-a", "android.intent.action.SET_TIMER",
                   "--ei", "android.intent.extra.alarm.LENGTH", "3",
                   "--ez", "android.intent.extra.alarm.SKIP_UI", "true"))
-        pump(5)
+        time.sleep(5)
         focus = adb("shell", "dumpsys", "audio")
         log("  audio focus: " + " | ".join(re.findall(r"pack: (\S+)", focus)[:4]))
         screenshot("alarm")
@@ -345,13 +360,14 @@ def main() -> None:
 
         log(f"Left alone for {SOAK_MINUTES:g} min")
         stay_audible(SOAK_MINUTES * 60)
-        stats = window._bridge.stats()
-        log(f"  {stats}")
+        desktop.check()
+        log(f"  desktop uses {desktop.memory()}")
         screenshot("end")
+        desktop.close()
         log("Everything works")
     except Exception:
         screenshot("failure")
-        log(f"  {beeper.sent} packets injected, level {window._bridge.level:.3f}")
+        log(f"  {beeper.sent} packets injected")
         recording = adb("shell", "dumpsys", "audio")
         start = recording.find("RecordActivityMonitor")
         print("DIAG", recording[start : start + 2500])
@@ -361,7 +377,7 @@ def main() -> None:
         raise
     finally:
         (OUT / "logcat.txt").write_text(adb("logcat", "-d", "-t", "3000"))
-        window._shut_down()
+        desktop.kill()
         print_contact_sheet()
 
 

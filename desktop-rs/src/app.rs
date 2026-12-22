@@ -435,6 +435,10 @@ impl App {
 
     fn every_ten_seconds(&mut self) {
         self.watch_tray();
+        // The system's audio may start after this app does, or restart.
+        if self.settings.active && self.running.is_none() && !self.cable_missing {
+            self.turn_on();
+        }
         // WiFi often comes up after this app does, or changes address later.
         let addresses = system::addresses();
         if self.running.is_some() && addresses != self.addresses {
@@ -527,6 +531,9 @@ impl App {
     }
 
     fn note(&mut self, line: String) {
+        if self.log.back() == Some(&line) {
+            return self.show_state();
+        }
         self.log.push_back(line);
         while self.log.len() > LOG_LINES {
             self.log.pop_front();

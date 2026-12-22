@@ -32,6 +32,7 @@ jobs:
           # The oldest Ubuntu on offer: programs built on it also open on
           # newer systems, not the other way around.
           - { os: ubuntu-22.04, name: openmic-linux-x86_64 }
+          - { os: ubuntu-22.04-arm, name: openmic-linux-aarch64 }
           - { os: windows-latest, name: openmic-windows-x86_64 }
           - { os: macos-latest, name: openmic-macos-aarch64 }
     runs-on: ${{ matrix.os }}
@@ -118,10 +119,20 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
           $run python3 packaging/check_switch.py ../site
 
+      - name: Also build for Macs with Intel processors
+        if: runner.os == 'macOS'
+        # This one runs such programs too, through Rosetta: enough to see it open.
+        run: |
+          rustup target add x86_64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+          program=target/x86_64-apple-darwin/release/openmic
+          packaging/package.sh $program openmic-macos-x86_64 ../out
+          python3 packaging/smoke.py $program
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
-          path: out/${{ matrix.name }}.tar.gz
+          path: out/*.tar.gz
 
   publish:
     if: github.ref == 'refs/heads/main'
