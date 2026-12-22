@@ -1,11 +1,13 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../audio/mic_gain.dart';
 import '../protocol.dart';
 
 /// User preferences that outlive a session. Not secret, unlike the pairing
 /// credentials in CredentialsStore.
 class SettingsStore {
   static const String _bitrateKey = 'opus_bitrate';
+  static const String _micVolumeKey = 'mic_volume';
 
   Future<int> loadBitrate() async {
     final prefs = await SharedPreferences.getInstance();
@@ -15,5 +17,15 @@ class SettingsStore {
   Future<void> saveBitrate(int bitrate) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_bitrateKey, Protocol.clampBitrate(bitrate));
+  }
+
+  Future<int> loadMicVolume() async {
+    final prefs = await SharedPreferences.getInstance();
+    return MicGain.clampPercent(prefs.getInt(_micVolumeKey) ?? MicGain.defaultPercent);
+  }
+
+  Future<void> saveMicVolume(int percent) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_micVolumeKey, MicGain.clampPercent(percent));
   }
 }
