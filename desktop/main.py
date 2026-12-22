@@ -14,6 +14,7 @@ from PySide6.QtCore import QLocale, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -45,7 +46,12 @@ from openmic.stream_stats import StreamSnapshot
 from openmic.widgets import LevelMeter, MicButton, Switch
 
 CONTENT_WIDTH = 460
-BACKGROUND_PATH = Path(__file__).resolve().parent / "openmic" / "assets" / "background.png"
+ASSETS = Path(__file__).resolve().parent / "openmic" / "assets"
+BACKGROUND_PATH = ASSETS / "background.png"
+# phone-app-qr.png encodes this address: regenerate it if this changes.
+PHONE_APP_URL = (
+    "https://github.com/Felipe-Luvizotto/OpenMic/releases/download/android-latest/OpenMic.apk"
+)
 STATS_REFRESH_MS = 1000
 LEVEL_REFRESH_MS = 40
 # WiFi often comes up after an autostarted app, or changes address later.
@@ -262,7 +268,14 @@ class MainWindow(QWidget):
         self._advanced_toggle.setArrowType(Qt.RightArrow)
         self._advanced_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self._advanced_toggle.toggled.connect(self._on_advanced_toggled)
-        column.addWidget(self._advanced_toggle)
+        self._phone_app_button = QToolButton()
+        self._phone_app_button.setText(tr("phone_app"))
+        self._phone_app_button.clicked.connect(self._show_phone_app)
+        row = QHBoxLayout()
+        row.addWidget(self._advanced_toggle)
+        row.addStretch()
+        row.addWidget(self._phone_app_button)
+        column.addLayout(row)
         self._advanced = QWidget()
         advanced = QVBoxLayout(self._advanced)
         advanced.setContentsMargins(0, 0, 0, 0)
@@ -418,6 +431,28 @@ class MainWindow(QWidget):
         footer.addWidget(self._update_button)
         layout.addLayout(footer)
         return card
+
+    def _show_phone_app(self) -> None:
+        dialog = self._phone_app_dialog()
+        dialog.open()
+
+    def _phone_app_dialog(self) -> QDialog:
+        dialog = QDialog(self)
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        dialog.setObjectName("dialog")
+        dialog.setWindowTitle(tr("phone_app"))
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(14)
+        layout.addWidget(self._label(tr("phone_app_scan"), "heading", centered=True))
+        code = QLabel()
+        code.setPixmap(QPixmap(str(ASSETS / "phone-app-qr.png")))
+        code.setAccessibleName(PHONE_APP_URL)
+        layout.addWidget(code, alignment=Qt.AlignHCenter)
+        hint = self._label(tr("phone_app_hint"), "muted", centered=True)
+        hint.setFixedWidth(300)
+        layout.addWidget(hint, alignment=Qt.AlignHCenter)
+        return dialog
 
     def _on_advanced_toggled(self, shown: bool) -> None:
         self._advanced_toggle.setArrowType(Qt.DownArrow if shown else Qt.RightArrow)

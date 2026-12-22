@@ -31,7 +31,8 @@ THEME = Theme(
 def stylesheet(theme: Theme) -> str:
     return f"""
     QWidget {{ color: {theme.text}; font-size: 14px; }}
-    QWidget#window, QScrollArea, QWidget#content {{ background: transparent; border: none; }}
+    QDialog#dialog {{ background: {theme.window}; }}
+QWidget#window, QScrollArea, QWidget#content {{ background: transparent; border: none; }}
     QFrame#card {{
         background: {theme.card};
         border: 1px solid {theme.border};

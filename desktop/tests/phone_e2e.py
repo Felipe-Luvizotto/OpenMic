@@ -273,6 +273,15 @@ def main() -> None:
         wait_for_beeps(30)
         screenshot("on-air")
 
+        log("Muting on the phone")
+        phone.tap("^Mute$")
+        phone.wait_text("^Muted$")
+        pump(2)
+        assert beeps_in(record(4)) == 0, "still audible while muted"
+        screenshot("muted")
+        phone.tap("^Unmute$")
+        wait_for_beeps(15)
+
         log("Screen off")
         adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
         stay_audible(45)

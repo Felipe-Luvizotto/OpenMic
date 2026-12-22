@@ -22,6 +22,8 @@ class ConnectionBody extends StatelessWidget {
     required this.level,
     required this.onConnectDiscovered,
     required this.onConnectManual,
+    required this.muted,
+    required this.onMute,
     required this.onStop,
     required this.onBitrateChanged,
     this.onUpdate,
@@ -36,6 +38,8 @@ class ConnectionBody extends StatelessWidget {
   final ValueListenable<double> level;
   final ValueChanged<BonsoirService> onConnectDiscovered;
   final VoidCallback onConnectManual;
+  final bool muted;
+  final VoidCallback onMute;
   final VoidCallback onStop;
   final ValueChanged<int> onBitrateChanged;
 
@@ -70,6 +74,8 @@ class ConnectionBody extends StatelessWidget {
               computer: _computer,
               errorMessage: errorMessage,
               level: level,
+              muted: muted,
+              onMute: onMute,
               onStop: onStop,
             ),
             if (_canConnect) ...<Widget>[

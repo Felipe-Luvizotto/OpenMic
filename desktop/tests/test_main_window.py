@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 import main
 from openmic.settings import Settings
@@ -144,6 +144,12 @@ class TestMainWindow(unittest.TestCase):
             self.window.resize(*size)
             self.window.grab()
             self.assertEqual(self.window._backdrop.size(), self.window.size())
+
+    def test_phone_app_code_is_shown(self):
+        dialog = self.window._phone_app_dialog()
+        codes = [label for label in dialog.findChildren(QLabel) if label.accessibleName()]
+        self.assertEqual([c.accessibleName() for c in codes], [main.PHONE_APP_URL])
+        self.assertFalse(codes[0].pixmap().isNull())
 
     def test_missing_artwork_is_not_fatal(self):
         with patch("main.BACKGROUND_PATH", Path("/nonexistent.png")):

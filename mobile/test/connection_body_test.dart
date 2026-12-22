@@ -13,6 +13,7 @@ void main() {
     WidgetTester tester,
     ConnectionStatus status, {
     String? error,
+    bool muted = false,
     Iterable<BonsoirService> devices = const <BonsoirService>[],
   }) async {
     final List<String> events = <String>[];
@@ -28,6 +29,8 @@ void main() {
           level: ValueNotifier<double>(0.5),
           onConnectDiscovered: (BonsoirService service) => events.add(service.name),
           onConnectManual: () => events.add('manual'),
+          muted: muted,
+          onMute: () => events.add('mute'),
           onStop: () => events.add('stop'),
           onBitrateChanged: (int value) => events.add('$value'),
         ),
@@ -42,6 +45,18 @@ void main() {
     expect(find.text(Strings.tr('or_manual')), findsNothing);
     await tester.tap(find.text(Strings.tr('disconnect')));
     expect(events, <String>['stop']);
+  });
+
+  testWidgets('the microphone can be muted and says so', (WidgetTester tester) async {
+    List<String> events = await show(tester, ConnectionStatus.streaming);
+    await tester.tap(find.text(Strings.tr('mute')));
+    expect(events, <String>['mute']);
+
+    events = await show(tester, ConnectionStatus.streaming, muted: true);
+    expect(find.text(Strings.tr('status_muted')), findsOneWidget);
+    expect(find.text(Strings.tr('status_streaming')), findsNothing);
+    await tester.tap(find.text(Strings.tr('unmute')));
+    expect(events, <String>['mute']);
   });
 
   testWidgets('a reconnect in progress can be cancelled', (WidgetTester tester) async {

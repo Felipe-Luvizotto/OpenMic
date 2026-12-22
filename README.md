@@ -112,7 +112,7 @@ If your desktop environment has no system tray (some minimal Wayland setups), cl
 
 ## Installing on Android / iOS
 
-Download and install [`OpenMic.apk`](../../releases/download/android-latest/OpenMic.apk) (you'll need to allow installing from unknown sources, since it isn't on the Play Store). When a newer version is out, the app shows a button to download it; that check is the only time it contacts the internet.
+The easiest way: click **Get the phone app** in the desktop app and point the phone's camera at the code. Or download and install [`OpenMic.apk`](../../releases/download/android-latest/OpenMic.apk) (you'll need to allow installing from unknown sources, since it isn't on the Play Store). When a newer version is out, the app shows a button to download it; that check is the only time it contacts the internet.
 
 While streaming, the Android app shows a persistent "OpenMic ativo" notification. This isn't optional — it runs a foreground service so Android doesn't suspend microphone capture when you lock your screen or switch apps. It goes away when you disconnect.
 
@@ -265,7 +265,7 @@ Se o seu ambiente desktop não tiver bandeja do sistema (alguns setups mínimos 
 
 ## Instalando no Android / iOS
 
-Baixe e instale o [`OpenMic.apk`](../../releases/download/android-latest/OpenMic.apk) (você vai precisar permitir instalação de fontes desconhecidas, já que não está na Play Store). Quando sair versão nova, o app mostra um botão para baixar; essa consulta é a única vez que ele acessa a internet.
+O jeito mais fácil: clique em **Baixar no celular** no app do computador e aponte a câmera do celular para o código. Ou baixe e instale o [`OpenMic.apk`](../../releases/download/android-latest/OpenMic.apk) (você vai precisar permitir instalação de fontes desconhecidas, já que não está na Play Store). Quando sair versão nova, o app mostra um botão para baixar; essa consulta é a única vez que ele acessa a internet.
 
 Enquanto transmite, o app Android mostra uma notificação persistente "OpenMic ativo". Isso não é opcional — ela roda um serviço em foreground pra o Android não suspender a captura do microfone quando você trava a tela ou troca de app. Some quando você desconecta.
 

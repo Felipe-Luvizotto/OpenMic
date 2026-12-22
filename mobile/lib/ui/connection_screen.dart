@@ -71,6 +71,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   // changes. Null when the address was typed.
   String? _computerName;
   bool _awake = false;
+  // Survives reconnecting: a muted phone must not come back live by itself.
+  bool _muted = false;
   bool _updateAvailable = false;
   bool _userInitiatedDisconnect = false;
   // Which connect attempt is current. One that was cancelled keeps waiting
@@ -507,8 +509,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     _reconnectTimer = null;
     _framer.clear();
 
-    final bool useOpus = _opusEncoder != null;
-    if (!useOpus) _logDebug('Opus encoder not available, falling back to PCM');
+    if (_opusEncoder == null) _logDebug('Opus encoder not available, falling back to PCM');
 
     final int attempt = _attempt;
     final int? captureBuffer = await minCaptureBufferBytes(Protocol.sampleRate);
@@ -532,7 +533,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     );
     audioStream.then((Stream<Uint8List> stream) {
       if (mounted) {
-        _audioSubscription = stream.listen(useOpus ? _onAudioChunkOpus : _onAudioChunk);
+        _audioSubscription = stream.listen(_onCapture);
         setState(() {
           _status = ConnectionStatus.streaming;
         });
@@ -557,6 +558,13 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         }
       }
     });
+  }
+
+  /// Silence of the same length while muted: the stream keeps flowing, so
+  /// neither side takes it for a lost connection.
+  void _onCapture(Uint8List chunk) {
+    final Uint8List audio = _muted ? Uint8List(chunk.length) : chunk;
+    _opusEncoder != null ? _onAudioChunkOpus(audio) : _onAudioChunk(audio);
   }
 
   void _onAudioChunkOpus(Uint8List pcmChunk) {
@@ -699,6 +707,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   /// Disconnect because the user asked: block auto-reconnect.
   Future<void> _disconnectByUser() async {
     _userInitiatedDisconnect = true;
+    _muted = false;
     _attempt++;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -746,6 +755,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         level: _level,
         onConnectDiscovered: _connectToDiscovered,
         onConnectManual: _connectManually,
+        muted: _muted,
+        onMute: () => setState(() => _muted = !_muted),
         onStop: _disconnectByUser,
         onBitrateChanged: _onBitrateChanged,
         onUpdate: _updateAvailable ? () => openUrl(apkUrl) : null,

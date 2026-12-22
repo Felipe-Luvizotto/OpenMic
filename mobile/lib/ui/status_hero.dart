@@ -12,6 +12,8 @@ class StatusHero extends StatelessWidget {
     required this.computer,
     required this.errorMessage,
     required this.level,
+    required this.muted,
+    required this.onMute,
     required this.onStop,
   });
 
@@ -21,6 +23,10 @@ class StatusHero extends StatelessWidget {
   final String computer;
   final String? errorMessage;
   final ValueListenable<double> level;
+
+  /// Whether silence is being sent instead of the microphone.
+  final bool muted;
+  final VoidCallback onMute;
   final VoidCallback onStop;
 
   bool get _streaming => status == ConnectionStatus.streaming;
@@ -33,7 +39,7 @@ class StatusHero extends StatelessWidget {
         ConnectionStatus.connecting => 'status_connecting',
         ConnectionStatus.pairing => 'status_pairing',
         ConnectionStatus.reconnecting => 'status_reconnecting',
-        ConnectionStatus.streaming => 'status_streaming',
+        ConnectionStatus.streaming => muted ? 'status_muted' : 'status_streaming',
         ConnectionStatus.error => 'status_error',
       });
 
@@ -52,7 +58,7 @@ class StatusHero extends StatelessWidget {
     final String? detail = _detail;
     return Column(
       children: <Widget>[
-        MicIndicator(active: _streaming, level: level),
+        MicIndicator(active: _streaming && !muted, muted: _streaming && muted, level: level),
         const SizedBox(height: 8),
         Semantics(
           liveRegion: true,
@@ -71,10 +77,22 @@ class StatusHero extends StatelessWidget {
         if (_streaming || _cancellable) ...<Widget>[
           const SizedBox(height: 20),
           if (_streaming)
-            FilledButton.icon(
-              onPressed: onStop,
-              icon: const Icon(Icons.stop),
-              label: Text(Strings.tr('disconnect')),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: <Widget>[
+                FilledButton.icon(
+                  onPressed: onMute,
+                  icon: Icon(muted ? Icons.mic : Icons.mic_off),
+                  label: Text(Strings.tr(muted ? 'unmute' : 'mute')),
+                ),
+                OutlinedButton.icon(
+                  onPressed: onStop,
+                  icon: const Icon(Icons.stop),
+                  label: Text(Strings.tr('disconnect')),
+                ),
+              ],
             )
           else
             OutlinedButton(onPressed: onStop, child: Text(Strings.tr('cancel'))),
@@ -86,9 +104,15 @@ class StatusHero extends StatelessWidget {
 
 /// Microphone whose halo grows with the input level.
 class MicIndicator extends StatelessWidget {
-  const MicIndicator({super.key, required this.active, required this.level});
+  const MicIndicator({
+    super.key,
+    required this.active,
+    required this.muted,
+    required this.level,
+  });
 
   final bool active;
+  final bool muted;
   final ValueListenable<double> level;
 
   static const double _size = 168;
@@ -127,7 +151,7 @@ class MicIndicator extends StatelessWidget {
               color: active ? colors.primary : colors.surfaceContainerHighest,
             ),
             child: Icon(
-              Icons.mic,
+              muted ? Icons.mic_off : Icons.mic,
               size: 44,
               color: active ? colors.onPrimary : colors.onSurfaceVariant,
             ),

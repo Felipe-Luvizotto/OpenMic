@@ -52,6 +52,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "no_devices": "No phone paired yet",
         "addresses": "Addresses of this computer",
         "advanced": "Settings and details",
+        "phone_app": "Get the phone app",
+        "phone_app_scan": "Point the phone's camera here",
+        "phone_app_hint": "Android only. Open the downloaded file and, if the phone asks, "
+        "allow installing from this source. You only need to do this once.",
         "quality_good": "Good connection",
         "quality_fair": "Unstable connection",
         "quality_poor": "Poor connection",
@@ -105,6 +109,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "no_devices": "Nenhum celular emparelhado",
         "addresses": "Endereços deste computador",
         "advanced": "Ajustes e detalhes",
+        "phone_app": "Baixar no celular",
+        "phone_app_scan": "Aponte a câmera do celular para cá",
+        "phone_app_hint": "Só para Android. Abra o arquivo baixado e, se o celular pedir, "
+        "permita instalar desta fonte. Só precisa fazer isso uma vez.",
         "quality_good": "Conexão boa",
         "quality_fair": "Conexão instável",
         "quality_poor": "Conexão ruim",
