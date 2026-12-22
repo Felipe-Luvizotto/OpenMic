@@ -42,6 +42,7 @@ from openmic.settings import Settings
 from openmic.stream_stats import StreamSnapshot
 from openmic.widgets import LevelMeter, MicButton, Switch
 
+CONTENT_WIDTH = 460
 STATS_REFRESH_MS = 1000
 LEVEL_REFRESH_MS = 40
 # WiFi often comes up after an autostarted app, or changes address later.
@@ -216,9 +217,19 @@ class MainWindow(QWidget):
     def _build_layout(self) -> None:
         content = QWidget()
         content.setObjectName("content")
-        column = QVBoxLayout(content)
-        column.setContentsMargins(16, 16, 16, 16)
+        # Tiling window managers stretch the window to whatever space there
+        # is; the controls stay together in the middle of it.
+        centered = QHBoxLayout(content)
+        centered.setContentsMargins(16, 16, 16, 16)
+        controls = QWidget()
+        controls.setMaximumWidth(CONTENT_WIDTH)
+        centered.addStretch(1)
+        centered.addWidget(controls, stretch=1000)
+        centered.addStretch(1)
+        column = QVBoxLayout(controls)
+        column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(12)
+        column.addStretch()
         column.addWidget(self._build_status_card())
         column.addWidget(self._build_sound_card())
 
@@ -357,6 +368,8 @@ class MainWindow(QWidget):
         row.addWidget(self._label(tr("port")), stretch=1)
         self._port_spin = QSpinBox()
         self._port_spin.setAccessibleName(tr("port"))
+        self._port_spin.setButtonSymbols(QSpinBox.NoButtons)  # typed, not stepped
+        self._port_spin.setAlignment(Qt.AlignCenter)
         self._port_spin.setRange(1024, 65535)
         self._port_spin.setValue(self._settings.port)
         row.addWidget(self._port_spin)
@@ -370,6 +383,7 @@ class MainWindow(QWidget):
         self._log = QTextEdit()
         self._log.setReadOnly(True)
         self._log.setFixedHeight(120)
+        self._log.setVisible(False)  # until there is something in it
         layout.addWidget(self._log)
 
         footer = QHBoxLayout()
@@ -557,6 +571,7 @@ class MainWindow(QWidget):
 
     def _append_log(self, message: str) -> None:
         self._log.append(message)
+        self._log.setVisible(True)
 
     def _on_device_connected(self, ip: str, name: str) -> None:
         self._append_log(tr("log_device_connected", name=name, ip=ip))

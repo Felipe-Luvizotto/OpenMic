@@ -1,5 +1,6 @@
 """Colours and stylesheet for the desktop window, light and dark."""
 
+import subprocess
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt
@@ -44,7 +45,24 @@ LIGHT = Theme(
 def current() -> Theme:
     """The theme matching the desktop's light/dark preference."""
     scheme = QGuiApplication.styleHints().colorScheme()
+    if scheme == Qt.ColorScheme.Unknown:
+        return DARK if _gsettings_prefers_dark() else LIGHT
     return DARK if scheme == Qt.ColorScheme.Dark else LIGHT
+
+
+def _gsettings_prefers_dark() -> bool:
+    """Window managers without a desktop around them (Hyprland, Sway, i3)
+    don't tell Qt; their users set the preference here, for GTK apps."""
+    try:
+        result = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
+            capture_output=True,
+            text=True,
+            timeout=1,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "prefer-dark" in result.stdout
 
 
 def stylesheet(theme: Theme) -> str:
