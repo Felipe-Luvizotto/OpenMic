@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# The `openmic` command of installs made by install.sh.
+set -euo pipefail
+
+DESKTOP_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+APP_DIR="$(dirname "$DESKTOP_DIR")"
+PYTHON="$DESKTOP_DIR/.venv/bin/python"
+
+case "${1:-}" in
+    "")
+        exec "$PYTHON" "$DESKTOP_DIR/main.py"
+        ;;
+    update)
+        cd "$DESKTOP_DIR"
+        exec "$PYTHON" -m openmic.updater
+        ;;
+    uninstall)
+        # Only ever delete a directory install.sh made.
+        if [ "$(git -C "$APP_DIR" config --local --get openmic.managed || true)" != true ]; then
+            echo "error: $APP_DIR was not created by install.sh; remove it yourself" >&2
+            exit 1
+        fi
+        rm -f "$HOME/.local/bin/openmic" \
+            "$HOME/.local/share/applications/openmic.desktop" \
+            "$HOME/.config/autostart/openmic.desktop" \
+            "$HOME/.local/share/icons/openmic.png"
+        cd /
+        rm -rf "${APP_DIR:?}"
+        echo "OpenMic removed. Settings and paired phones are still in ~/.config/openmic."
+        ;;
+    *)
+        echo "usage: openmic [update | uninstall]" >&2
+        exit 2
+        ;;
+esac

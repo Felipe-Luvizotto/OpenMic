@@ -14,6 +14,22 @@ Both apps follow your system language — Portuguese or English.
 
 ## Installing on Linux
 
+### From source (recommended)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.sh | bash
+```
+
+Works on any distro with PipeWire or PulseAudio. It installs for your user only (no `sudo`), and if a system package is missing it tells you the exact command to run. Then open OpenMic from the app menu, or:
+
+```bash
+openmic            # start it
+openmic update     # get the latest version: seconds, only the changed files are downloaded
+openmic uninstall  # remove it
+```
+
+There is also a "Check for updates" button in the app, under "Settings and details".
+
 ### AppImage (works on any distro)
 
 An AppImage is a single file that bundles the app and everything it needs — no installation, no package manager required. Download `OpenMic-x86_64.AppImage` from the [Releases page](../../releases), then:
@@ -43,11 +59,11 @@ If you'd rather not install FUSE at all, run the AppImage in extract-and-run mod
 
 **Audio backend:** OpenMic creates the virtual microphone through PipeWire's PulseAudio compatibility layer (`pactl`). This ships by default on current Ubuntu, Fedora, and Arch — if your distro still uses plain PulseAudio (no PipeWire), the app needs `pactl` on your `PATH`, which PulseAudio also provides, so it should still work.
 
-The AppImage bundles the two libraries it loads at runtime (libopus for audio decoding and PortAudio for playback), so you don't need to install them yourself.
+The AppImage bundles libopus, which it uses to decode the audio, so you don't need to install it yourself.
 
 ### Debian / Ubuntu package
 
-A `.deb` is published on the [Releases page](../../releases) alongside the AppImage. It installs to `/opt/openmic`, adds a launcher entry, and pulls in `libopus0`, `libportaudio2` and `pulseaudio-utils` through your package manager:
+A `.deb` is published on the [Releases page](../../releases) alongside the AppImage. It installs to `/opt/openmic`, adds a launcher entry, and pulls in `libopus0`, `libpulse0` and `pulseaudio-utils` through your package manager:
 
 ```bash
 sudo apt install ./openmic_*_amd64.deb
@@ -66,7 +82,7 @@ It needs `python-opuslib` from the AUR (`yay -S python-opuslib`, or build it the
 
 ### Running in the background
 
-The desktop app registers itself in your system's app launcher the first time it runs (no manual setup). Closing its window minimizes it to the system tray instead of quitting — the server and any connected phone keep running. Right-click the tray icon (or use the "Sair" menu item) to actually quit. Check "Iniciar com o sistema" in the app to have it launch automatically on login.
+The desktop app registers itself in your system's app launcher the first time it runs (no manual setup). Closing its window minimizes it to the system tray instead of quitting — the server and any connected phone keep running. Right-click the tray icon and choose "Quit" to actually quit. Turn on "Start with the system" under "Settings and details" to have it launch on login; if the microphone was on when you last used it, it comes back on by itself.
 
 If your desktop environment has no system tray (some minimal Wayland setups), closing the window quits the app normally instead.
 
@@ -81,8 +97,8 @@ iOS isn't distributed yet: signing and TestFlight need a paid Apple Developer ac
 ## While you're connected
 
 - **Audio quality**: the phone offers 16, 24 (default) and 48 kbps. Lower survives a congested network; higher sounds better when the WiFi can carry it. Your choice is remembered.
-- **Connection quality**: the desktop app shows live bandwidth, packet loss, jitter and buffer depth — that's how you tell "the WiFi is bad" apart from "the microphone is bad".
-- **Dropouts**: audio frames are played in sequence order with a 60 ms buffer, so reordered packets still land in place and a lost frame is reconstructed by the codec instead of clicking.
+- **Connection quality**: the desktop app shows the audio level, bandwidth and packet loss live — that's how you tell "the WiFi is bad" apart from "the microphone is bad".
+- **Dropouts**: audio frames are played in sequence order, and a lost frame is reconstructed by the codec instead of clicking. The buffer adapts to your WiFi: around 20 ms on a good network, more on a bad one, and it shrinks back after a stall instead of leaving the microphone delayed.
 - **Only your phone**: the desktop accepts audio exclusively from a device that completed pairing, so nothing else on the WiFi can push sound into your virtual microphone.
 
 ## Developing
@@ -118,6 +134,22 @@ Os dois apps seguem o idioma do sistema — português ou inglês.
 
 ## Instalando no Linux
 
+### Direto do código (recomendado)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.sh | bash
+```
+
+Funciona em qualquer distro com PipeWire ou PulseAudio. Instala só para o seu usuário (sem `sudo`) e, se faltar algum pacote do sistema, mostra o comando exato para instalar. Depois é só abrir o OpenMic pelo menu de aplicativos, ou:
+
+```bash
+openmic            # abrir
+openmic update     # pegar a versão mais nova: segundos, só baixa os arquivos que mudaram
+openmic uninstall  # remover
+```
+
+O app também tem um botão "Buscar atualização", em "Ajustes e detalhes".
+
 ### AppImage (funciona em qualquer distro)
 
 Um AppImage é um único arquivo que já vem com o app e tudo que ele precisa — sem instalação, sem depender de gerenciador de pacotes. Baixe o `OpenMic-x86_64.AppImage` na [página de Releases](../../releases) e depois:
@@ -147,11 +179,11 @@ Se preferir não instalar o FUSE, dá pra rodar o AppImage em modo de extração
 
 **Backend de áudio:** o OpenMic cria o microfone virtual através da camada de compatibilidade PulseAudio do PipeWire (`pactl`). Isso já vem por padrão no Ubuntu, Fedora e Arch atuais — se sua distro ainda usa PulseAudio puro (sem PipeWire), o app só precisa do `pactl` disponível no `PATH`, que o PulseAudio também fornece, então deve funcionar do mesmo jeito.
 
-O AppImage já inclui as duas bibliotecas que ele carrega em tempo de execução (libopus para decodificar o áudio e PortAudio para tocar), então você não precisa instalar nada disso.
+O AppImage já inclui a libopus, que ele usa para decodificar o áudio, então você não precisa instalar isso.
 
 ### Pacote Debian / Ubuntu
 
-Um `.deb` é publicado na [página de Releases](../../releases) junto com o AppImage. Ele instala em `/opt/openmic`, cria o atalho no menu e resolve `libopus0`, `libportaudio2` e `pulseaudio-utils` pelo seu gerenciador de pacotes:
+Um `.deb` é publicado na [página de Releases](../../releases) junto com o AppImage. Ele instala em `/opt/openmic`, cria o atalho no menu e resolve `libopus0`, `libpulse0` e `pulseaudio-utils` pelo seu gerenciador de pacotes:
 
 ```bash
 sudo apt install ./openmic_*_amd64.deb
@@ -170,7 +202,7 @@ Precisa do `python-opuslib` do AUR (`yay -S python-opuslib`, ou compile do mesmo
 
 ### Rodando em segundo plano
 
-O app desktop se registra sozinho no menu de aplicativos do sistema na primeira vez que roda (sem configuração manual). Fechar a janela minimiza pra bandeja do sistema em vez de sair — o servidor e qualquer celular conectado continuam rodando. Clique com o botão direito no ícone da bandeja (ou use "Sair" no menu) pra realmente encerrar. Marque "Iniciar com o sistema" no app pra ele abrir sozinho no login.
+O app desktop se registra sozinho no menu de aplicativos do sistema na primeira vez que roda (sem configuração manual). Fechar a janela minimiza pra bandeja do sistema em vez de sair — o servidor e qualquer celular conectado continuam rodando. Clique com o botão direito no ícone da bandeja e escolha "Sair" pra realmente encerrar. Ligue "Iniciar com o sistema" em "Ajustes e detalhes" pra ele abrir sozinho no login; se o microfone estava ligado na última vez, ele volta ligado.
 
 Se o seu ambiente desktop não tiver bandeja do sistema (alguns setups mínimos de Wayland), fechar a janela encerra o app normalmente.
 
@@ -185,8 +217,8 @@ O iOS ainda não é distribuído: assinar e publicar no TestFlight exige conta p
 ## Enquanto estiver conectado
 
 - **Qualidade do áudio**: o celular oferece 16, 24 (padrão) e 48 kbps. Menor aguenta rede congestionada; maior soa melhor quando o WiFi dá conta. A escolha fica salva.
-- **Qualidade da conexão**: o app do computador mostra banda, perda de pacotes, jitter e profundidade do buffer ao vivo — é assim que você separa "o WiFi está ruim" de "o microfone está ruim".
-- **Cortes no áudio**: os quadros são tocados em ordem de sequência com 60 ms de buffer, então pacote fora de ordem ainda cai no lugar certo e quadro perdido é reconstruído pelo codec em vez de dar estalo.
+- **Qualidade da conexão**: o app do computador mostra o nível do áudio, a banda e a perda de pacotes ao vivo — é assim que você separa "o WiFi está ruim" de "o microfone está ruim".
+- **Cortes no áudio**: os quadros são tocados em ordem de sequência, e quadro perdido é reconstruído pelo codec em vez de dar estalo. O buffer se adapta ao seu WiFi: uns 20 ms em rede boa, mais em rede ruim, e volta a encolher depois de uma travada em vez de deixar o microfone atrasado.
 - **Só o seu celular**: o computador aceita áudio exclusivamente de um aparelho que concluiu o emparelhamento, então nada mais na rede consegue empurrar som pro seu microfone virtual.
 
 ## Desenvolvendo
