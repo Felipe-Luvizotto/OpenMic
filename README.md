@@ -81,11 +81,11 @@ If you'd rather not install FUSE at all, run the AppImage in extract-and-run mod
 
 **Audio backend:** OpenMic creates the virtual microphone through PipeWire's PulseAudio compatibility layer (`pactl`). This ships by default on current Ubuntu, Fedora, and Arch — if your distro still uses plain PulseAudio (no PipeWire), the app needs `pactl` on your `PATH`, which PulseAudio also provides, so it should still work.
 
-The AppImage bundles libopus, which it uses to decode the audio, so you don't need to install it yourself.
+These packages don't update themselves: get the new file when a version comes out. The installer above does.
 
 ### Debian / Ubuntu package
 
-A `.deb` is published on the [Releases page](../../releases) alongside the AppImage. It installs to `/opt/openmic`, adds a launcher entry, and pulls in `libopus0`, `libpulse0` and `pulseaudio-utils` through your package manager:
+A `.deb` is published on the [Releases page](../../releases) alongside the AppImage. It needs Ubuntu 22.04 or Debian 12 or newer, adds a launcher entry, and pulls in what it needs through your package manager:
 
 ```bash
 sudo apt install ./openmic_*_amd64.deb
@@ -93,14 +93,12 @@ sudo apt install ./openmic_*_amd64.deb
 
 ### Arch Linux
 
-A `PKGBUILD` lives in [`desktop/packaging/aur`](desktop/packaging/aur). It runs the app from source against Arch's own Python packages instead of a bundled copy:
+[`desktop-rs/packaging/aur`](desktop-rs/packaging/aur) has a `PKGBUILD`, which builds the app on your computer:
 
 ```bash
-cd desktop/packaging/aur
+cd desktop-rs/packaging/aur
 makepkg -si
 ```
-
-It needs `python-opuslib` from the AUR (`yay -S python-opuslib`, or build it the same way) — without it the desktop can't decode the phone's audio.
 
 ### Running in the background
 
@@ -247,11 +245,11 @@ Se preferir não instalar o FUSE, dá pra rodar o AppImage em modo de extração
 
 **Backend de áudio:** o OpenMic cria o microfone virtual através da camada de compatibilidade PulseAudio do PipeWire (`pactl`). Isso já vem por padrão no Ubuntu, Fedora e Arch atuais — se sua distro ainda usa PulseAudio puro (sem PipeWire), o app só precisa do `pactl` disponível no `PATH`, que o PulseAudio também fornece, então deve funcionar do mesmo jeito.
 
-O AppImage já inclui a libopus, que ele usa para decodificar o áudio, então você não precisa instalar isso.
+Esses pacotes não se atualizam sozinhos: baixe o arquivo novo quando sair versão. O instalador acima atualiza.
 
 ### Pacote Debian / Ubuntu
 
-Um `.deb` é publicado na [página de Releases](../../releases) junto com o AppImage. Ele instala em `/opt/openmic`, cria o atalho no menu e resolve `libopus0`, `libpulse0` e `pulseaudio-utils` pelo seu gerenciador de pacotes:
+Um `.deb` é publicado na [página de Releases](../../releases) junto com o AppImage. Ele pede Ubuntu 22.04 ou Debian 12 ou mais novo, cria o atalho no menu e instala o que precisa pelo seu gerenciador de pacotes:
 
 ```bash
 sudo apt install ./openmic_*_amd64.deb
@@ -259,14 +257,12 @@ sudo apt install ./openmic_*_amd64.deb
 
 ### Arch Linux
 
-Tem um `PKGBUILD` em [`desktop/packaging/aur`](desktop/packaging/aur). Ele roda o app direto do código, usando os pacotes Python do próprio Arch em vez de uma cópia embutida:
+O [`desktop-rs/packaging/aur`](desktop-rs/packaging/aur) tem um `PKGBUILD`, que compila o app no seu computador:
 
 ```bash
-cd desktop/packaging/aur
+cd desktop-rs/packaging/aur
 makepkg -si
 ```
-
-Precisa do `python-opuslib` do AUR (`yay -S python-opuslib`, ou compile do mesmo jeito) — sem ele o desktop não consegue decodificar o áudio do celular.
 
 ### Rodando em segundo plano
 

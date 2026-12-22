@@ -196,6 +196,10 @@ mod startup {
     }
 
     pub fn install_launcher() -> std::io::Result<()> {
+        // A system package brings its own, and takes it away when removed.
+        if program().starts_with("/usr") {
+            return Ok(());
+        }
         write(icon(), include_bytes!("../assets/icon.png"))?;
         write(home().join(".local/share/applications/openmic.desktop"), entry("").as_bytes())
     }

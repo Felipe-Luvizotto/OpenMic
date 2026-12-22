@@ -120,6 +120,14 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
           $run python3 packaging/check_switch.py ../site
 
+      - name: Make the Linux packages and open them
+        if: matrix.name == 'openmic-linux-x86_64'
+        run: |
+          packaging/linux_packages.sh ../out/${{ matrix.name }}.tar.gz ../packages
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a python3 packaging/smoke.py ../packages/OpenMic-x86_64.AppImage
+          sudo apt-get install -q -y "$(realpath ../packages)"/*.deb
+          xvfb-run -a python3 packaging/smoke.py /usr/bin/openmic
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
