@@ -31,6 +31,7 @@ class TestMainWindow(unittest.TestCase):
         # leave a tray icon keeping the app alive.
         patchers = [
             patch("main.QSystemTrayIcon.isSystemTrayAvailable", return_value=False),
+            patch("main.updater.is_managed", return_value=False),
             patch("main.PairingStore"),
             patch("main.audio_system.create_virtual_mic"),
             patch("main.ServiceAdvertiser"),

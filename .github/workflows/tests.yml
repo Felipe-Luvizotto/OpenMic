@@ -82,6 +82,15 @@ jobs:
           $store.Open('ReadWrite'); $store.Add($publisher); $store.Close()
           Start-Process cable/VBCABLE_Setup_x64.exe -ArgumentList '-i', '-h' -Wait
           Start-Service audiosrv
+          # The test records from the cable, which Windows treats as a
+          # microphone: allow it, as a user would under Settings > Privacy.
+          foreach ($root in 'HKLM:', 'HKCU:') {
+            $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+            foreach ($path in $key, "$key\NonPackaged") {
+              New-Item $path -Force | Out-Null
+              Set-ItemProperty $path -Name Value -Value Allow
+            }
+          }
 
       - name: Install OpenMic (macOS)
         if: runner.os == 'macOS'
@@ -115,6 +124,7 @@ jobs:
         run: |
           cd "$APP"
           "$PYTHON" -m pip install --quiet pytest
+          "$PYTHON" -m sounddevice
           "$PYTHON" -m pytest -q -rs
 
       - name: Uninstall (macOS)
