@@ -58,7 +58,7 @@ jobs:
           python-version: "3.13"
 
       - if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -q -y libfontconfig-dev xvfb
+        run: sudo apt-get update -q && sudo apt-get install -q -y libfontconfig-dev libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 xvfb
 
       - name: Install the virtual cable (macOS)
         if: runner.os == 'macOS'
