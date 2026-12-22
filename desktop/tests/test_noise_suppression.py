@@ -73,13 +73,28 @@ class TestNoiseSuppressor(unittest.TestCase):
     def test_reset_clears_learned_noise_floor_and_buffers(self):
         suppressor = NoiseSuppressor(frame_size=_FRAME)
         _run(suppressor, _noise(1.0, amplitude=300.0))
-        self.assertIsNotNone(suppressor._noise_floor)
+        self.assertGreater(suppressor._power.max(), 0)
 
         suppressor.reset()
 
-        self.assertIsNone(suppressor._noise_floor)
+        self.assertEqual(suppressor._power.max(), 0)
+        self.assertTrue(np.all(np.isinf(suppressor._minima)))
         self.assertEqual(len(suppressor._input), 0)
         self.assertTrue(np.all(suppressor._ola == 0))
+
+    def test_a_held_vowel_is_not_mistaken_for_noise(self):
+        suppressor = NoiseSuppressor(frame_size=_FRAME)
+        _run(suppressor, _noise(1.0, amplitude=100.0))
+        out = _run(suppressor, _tone(300, 2.0, amplitude=8000.0))
+        self.assertGreater(_rms(out[-_SAMPLE_RATE // 4 :]), 0.9 * 8000 / np.sqrt(2))
+
+    def test_clean_voice_keeps_its_level(self):
+        # Syllables: bursts of tone separated by silence, no noise at all.
+        tone = _tone(220, 4.0, amplitude=6000.0).astype(np.float64)
+        t = np.arange(len(tone)) / _SAMPLE_RATE
+        voice = (tone * np.clip(np.sin(2 * np.pi * 2 * t), 0, None)).astype(np.int16)
+        out = _run(NoiseSuppressor(frame_size=_FRAME), voice)
+        self.assertLess(abs(20 * np.log10(_rms(out) / _rms(voice[: len(out)]))), 0.5)
 
     def test_output_stays_within_int16_range(self):
         suppressor = NoiseSuppressor(frame_size=_FRAME)

@@ -1,11 +1,11 @@
 import 'package:bonsoir/bonsoir.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
 import '../models/connection_status.dart';
 import 'quality_selector.dart';
-import 'status_badge.dart';
-import 'vu_meter.dart';
+import 'status_hero.dart';
 
 /// The connection screen's layout, with no networking or audio state of its
 /// own — everything it shows arrives as parameters and every interaction
@@ -19,10 +19,14 @@ class ConnectionBody extends StatelessWidget {
     required this.status,
     required this.errorMessage,
     required this.bitrate,
-    required this.vuLevel,
+    required this.level,
     required this.onConnectDiscovered,
-    required this.onPrimaryAction,
+    required this.onConnectManual,
+    required this.muted,
+    required this.onMute,
+    required this.onStop,
     required this.onBitrateChanged,
+    this.onUpdate,
   });
 
   final Iterable<BonsoirService> foundDevices;
@@ -31,99 +35,148 @@ class ConnectionBody extends StatelessWidget {
   final ConnectionStatus status;
   final String? errorMessage;
   final int bitrate;
-  final double vuLevel;
+  final ValueListenable<double> level;
   final ValueChanged<BonsoirService> onConnectDiscovered;
-  final VoidCallback onPrimaryAction;
+  final VoidCallback onConnectManual;
+  final bool muted;
+  final VoidCallback onMute;
+  final VoidCallback onStop;
   final ValueChanged<int> onBitrateChanged;
 
-  bool get _isBusy =>
-      status == ConnectionStatus.connecting ||
-      status == ConnectionStatus.reconnecting ||
-      status == ConnectionStatus.pairing;
+  /// Set when a newer version is available to download.
+  final VoidCallback? onUpdate;
 
-  bool get _isStreaming => status == ConnectionStatus.streaming;
+  bool get _canConnect =>
+      status == ConnectionStatus.disconnected || status == ConnectionStatus.error;
 
-  String get _primaryLabel {
-    if (_isBusy) {
-      return status == ConnectionStatus.pairing
-          ? Strings.tr('pairing_in_progress')
-          : Strings.tr('connecting');
+  /// The desktop advertises itself as "OpenMic on" plus its hostname.
+  static String displayName(String serviceName) =>
+      serviceName.replaceFirst(RegExp(r'^OpenMic on '), '');
+
+  String get _computer {
+    final String address = ipController.text.trim();
+    for (final BonsoirService service in foundDevices) {
+      if (service.hostAddress == address) return displayName(service.name);
     }
-    return _isStreaming ? Strings.tr('disconnect') : Strings.tr('connect');
+    return address;
   }
 
   @override
   Widget build(BuildContext context) {
-    final bool inputsEnabled = !_isStreaming && !_isBusy;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text(Strings.tr('found_computers')),
-          const SizedBox(height: 8),
-          if (foundDevices.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                Strings.tr('searching'),
-                style: const TextStyle(color: Colors.grey),
-              ),
-            )
-          else
-            ...foundDevices.map(
-              (BonsoirService service) => Card(
-                margin: const EdgeInsets.only(bottom: 8),
-                child: ListTile(
-                  leading: const Icon(Icons.computer),
-                  title: Text(service.name),
-                  subtitle: Text('${service.hostAddress}:${service.port}'),
-                  onTap: inputsEnabled ? () => onConnectDiscovered(service) : null,
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            StatusHero(
+              status: status,
+              computer: _computer,
+              errorMessage: errorMessage,
+              level: level,
+              muted: muted,
+              onMute: onMute,
+              onStop: onStop,
+            ),
+            if (_canConnect) ...<Widget>[
+              const SizedBox(height: 28),
+              ..._computers(context),
+              const SizedBox(height: 8),
+              _manualEntry(),
+              const SizedBox(height: 20),
+              QualitySelector(bitrate: bitrate, onChanged: onBitrateChanged),
+              if (onUpdate != null) ...<Widget>[
+                const SizedBox(height: 20),
+                OutlinedButton.icon(
+                  onPressed: onUpdate,
+                  icon: const Icon(Icons.download),
+                  label: Text(Strings.tr('update_available')),
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _computers(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return <Widget>[
+      Text(Strings.tr('found_computers'), style: theme.textTheme.titleSmall),
+      const SizedBox(height: 8),
+      if (foundDevices.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            Strings.tr('searching'),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      for (final BonsoirService service in foundDevices)
+        Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            leading: const Icon(Icons.computer),
+            title: Text(displayName(service.name)),
+            subtitle: Text(service.hostAddress ?? ''),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => onConnectDiscovered(service),
+          ),
+        ),
+    ];
+  }
+
+  Widget _manualEntry() {
+    return ExpansionTile(
+      title: Text(Strings.tr('or_manual')),
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(top: 8, bottom: 8),
+      shape: const Border(),
+      children: <Widget>[
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              flex: 5,
+              child: TextField(
+                controller: ipController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                // The keyboard may cover the button below.
+                textInputAction: TextInputAction.go,
+                onSubmitted: (_) => onConnectManual(),
+                decoration: InputDecoration(
+                  border: const OutlineInputBorder(),
+                  labelText: Strings.tr('computer_ip'),
+                  hintText: '192.168.0.10',
                 ),
               ),
             ),
-          const SizedBox(height: 16),
-          Text(Strings.tr('or_manual')),
-          const SizedBox(height: 8),
-          Text(Strings.tr('computer_ip')),
-          const SizedBox(height: 8),
-          TextField(
-            controller: ipController,
-            enabled: inputsEnabled,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              hintText: '192.168.0.10',
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 3,
+              child: TextField(
+                controller: portController,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.go,
+                onSubmitted: (_) => onConnectManual(),
+                decoration: InputDecoration(
+                  border: const OutlineInputBorder(),
+                  labelText: Strings.tr('port'),
+                ),
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          Text(Strings.tr('port')),
-          const SizedBox(height: 8),
-          TextField(
-            controller: portController,
-            enabled: inputsEnabled,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(border: OutlineInputBorder()),
-          ),
-          const SizedBox(height: 16),
-          QualitySelector(
-            bitrate: bitrate,
-            enabled: inputsEnabled,
-            onChanged: onBitrateChanged,
-          ),
-          const SizedBox(height: 24),
-          FilledButton(
-            onPressed: _isBusy ? null : onPrimaryAction,
-            child: Text(_primaryLabel),
-          ),
-          if (_isStreaming) ...<Widget>[
-            const SizedBox(height: 24),
-            VuMeter(level: vuLevel),
           ],
-          const SizedBox(height: 24),
-          StatusBadge(status: status, errorMessage: errorMessage),
-        ],
-      ),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(onPressed: onConnectManual, child: Text(Strings.tr('connect'))),
+        ),
+      ],
     );
   }
 }

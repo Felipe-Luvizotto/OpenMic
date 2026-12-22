@@ -1,9 +1,13 @@
 name: Release
 
 # Builds the Android APK and Linux AppImage and publishes them to a GitHub
-# Release whenever a version tag (vX.Y.Z) is pushed. iOS is compile-checked
-# only (see ios-build-check.yml) since we don't have an Apple Developer
-# account to sign/distribute it yet.
+# Release whenever a version tag (vX.Y.Z) is pushed. iOS isn't distributed (no
+# Apple Developer account), and ios-build-check.yml already compiles it on
+# every change, so releases don't wait for a macOS runner.
+#
+# Day-to-day updates don't need any of this: desktop installs made by
+# install.sh/install.ps1 update straight from main, and publish-android.yml
+# publishes the APK on every mobile change.
 on:
   push:
     tags:
@@ -18,15 +22,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the build number is the number of commits
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
+          cache: gradle
 
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
 
       - name: Decode release keystore
         working-directory: mobile/android
@@ -43,7 +51,7 @@ jobs:
         run: flutter pub get
 
       - working-directory: mobile
-        run: flutter build apk --release
+        run: flutter build apk --release --build-number="$(git rev-list --count HEAD)"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -58,13 +66,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: desktop/requirements.txt
 
       - name: Install system dependencies
-        # libopus0/libportaudio2 are bundled into the AppImage by
-        # build_appimage.sh, so they have to exist on the builder.
+        # libopus0 is bundled into the AppImage by build_appimage.sh, so it
+        # has to exist on the builder.
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1 libegl1 libopus0 libportaudio2
+          sudo apt-get install -y libgl1 libegl1 libopus0
 
       - working-directory: desktop
         run: |
@@ -94,21 +104,8 @@ jobs:
           name: linux-deb
           path: desktop/dist/*.deb
 
-  check-ios-still-builds:
-    runs-on: macos-latest
-    defaults:
-      run:
-        working-directory: mobile
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - run: flutter pub get
-      - run: flutter build ios --release --no-codesign
-
   publish-release:
-    needs: [build-android, build-linux, check-ios-still-builds]
+    needs: [build-android, build-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

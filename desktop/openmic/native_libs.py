@@ -12,6 +12,7 @@ import, and is a no-op when running from source against system libraries.
 """
 
 import ctypes.util
+import importlib.util
 import logging
 import sys
 from contextlib import contextmanager
@@ -29,6 +30,28 @@ def bundled_library_dir() -> Optional[Path]:
     if meipass:
         return Path(meipass)
     return Path(sys.executable).resolve().parent
+
+
+def packaged_library(name: str) -> Optional[str]:
+    """Path to a copy that came with a Python package, or with Homebrew.
+
+    Windows has no system libopus, so requirements.txt pulls in PyOgg there
+    for the one it ships; only its folder is used, PyOgg is never imported.
+    Homebrew's folder isn't searched by Pythons that didn't come from it.
+    """
+    if sys.platform == "win32":
+        spec = importlib.util.find_spec("pyogg")
+        folders = [Path(spec.origin).parent] if spec and spec.origin else []
+        filename = f"{name}.dll"
+    elif sys.platform == "darwin":
+        folders = [Path("/opt/homebrew/lib"), Path("/usr/local/lib")]
+        filename = f"lib{name}.dylib"
+    else:
+        return None
+    for folder in folders:
+        if (folder / filename).exists():
+            return str(folder / filename)
+    return None
 
 
 def find_bundled_library(name: str, directory: Optional[Path] = None) -> Optional[str]:
@@ -54,7 +77,7 @@ def library_fallback(*names: str) -> Iterator[None]:
         if found is not None:
             return found
         if name in names:
-            bundled = find_bundled_library(name)
+            bundled = find_bundled_library(name) or packaged_library(name)
             if bundled:
                 _log.info("Using bundled %s: %s", name, bundled)
                 return bundled

@@ -14,10 +14,11 @@ Every packet starts with a 1-byte type tag.
 | `HELLO`     | 0x01  | v1 unpaired: `[0x01 0x01] + UTF-8 device name`<br>v1 paired: `[0x01 0x01] + device_id (16B) + auth_token (16B) + UTF-8 device name`<br>v0: UTF-8 device name (no version) |
 | `AUDIO`     | 0x02  | 4-byte big-endian sequence number + raw PCM16 mono samples (legacy) |
 | `AUDIO_OPUS`| 0x07  | 4-byte big-endian sequence number + Opus-encoded frame |
-| `BYE`       | 0x03  | (empty) |
+| `BYE`       | 0x03  | (empty); from the desktop, optionally a reason byte: `0x01` = another phone took over |
 | `PAIR_CHAL` | 0x04  | 6-digit PIN (ASCII) |
 | `PAIR_RESP` | 0x05  | the same 6-digit PIN, echoed back (ASCII) |
 | `PAIR_ACK`  | 0x06  | device_id (16B) + auth_token (16B) |
+| `KEEPALIVE` | 0x08  | (empty), desktop → phone |
 
 ## Opus audio encoding
 
@@ -48,18 +49,24 @@ The mobile app uses `opus_flutter`/`opus_dart` to encode; the desktop uses `opus
 Both audio packet types carry a 32-bit sequence number, and the desktop plays frames out
 in sequence order rather than arrival order:
 
-- **Reordering**: frames are held for 3 frames (60 ms) before playout, so a packet that
-  arrives after its successor still lands in its own slot.
+- **Adaptive buffering**: the output pulls one frame every 20 ms from a buffer that keeps a
+  small reserve (1 frame to start with). Running dry raises the reserve, up to 5 frames; ten
+  clean seconds lower it again. Frames beyond the reserve that sat unused for a second are
+  crossfaded away one at a time, and a backlog of more than 10 extra frames is dropped at
+  once, so a WiFi stall never leaves a lasting delay.
+- **Reordering**: a packet that arrives after its successor, but before its turn to play,
+  still lands in its own slot.
 - **Loss**: a frame that never arrives is concealed by libopus (`opus_decode` with a NULL
   packet reconstructs a plausible continuation). The legacy PCM path inserts silence of the
   same frame length instead, since there is no codec state to extrapolate from.
 - **Duplicates** are dropped; a frame that arrives after its playout point is dropped too
   (playing it late would stutter and shift every later frame).
-- **Resync**: a sequence jump larger than 100 frames is treated as a new stream (the phone
-  reconnected and restarted its counter) rather than 100 frames of loss.
+- **Resync**: a sequence jump larger than 100 frames, forwards or backwards, is treated as a new stream (the phone
+  reconnected and restarted its counter) rather than loss or late packets. A handshake also
+  starts a new stream.
 
-The desktop UI surfaces the resulting quality numbers live: bandwidth, loss percentage,
-interarrival jitter (RFC 3550 smoothing), buffer depth and packet counters.
+The desktop UI surfaces the resulting quality numbers live: bandwidth and loss percentage,
+with buffer depth and interarrival jitter (RFC 3550 smoothing) in the tooltip.
 
 ## Pairing flow (v1)
 
@@ -92,7 +99,8 @@ and counted (logged once per 100 drops, so a flood can't spam the log).
 Authorization is per source address and expires 60 s after the last packet from it, then
 refreshes on every accepted packet. Phones re-bind to a new source port on each reconnect
 and DHCP can move them to a new IP, so a permanent entry would keep accepting audio from
-whatever host later holds that address. `BYE` revokes it immediately.
+whatever host later holds that address. `BYE` revokes it immediately, as does unpairing the
+device on the desktop. Only one phone streams at a time: the last to connect takes over.
 
 Without this check, any host on the same WiFi could inject audio into the virtual
 microphone with no credentials at all.
@@ -116,11 +124,14 @@ The phone stores its `device_id`/`auth_token` in the platform keystore/keychain 
 
 ## Desktop side
 
-The desktop app creates a virtual microphone via PipeWire's PulseAudio compatibility layer:
+On Linux the app creates a virtual microphone via PipeWire's PulseAudio compatibility layer:
 
 1. `module-null-sink` named `OpenMicSink` — the app writes decoded PCM into this sink.
 2. `module-remap-source` named `OpenMic_Microphone`, mastered from `OpenMicSink.monitor` —
    this is what shows up as a selectable microphone in other apps (Discord, browser, etc).
+
+Windows and macOS only let a signed driver create audio devices, so there the app plays into
+an installed virtual cable (VB-CABLE or BlackHole) and the cable's other end is the microphone.
 
 Received frames pass through the jitter buffer, then the decoder, then optional noise
 suppression, then a gain stage, before being written to the sink.
@@ -135,8 +146,20 @@ For paired HELLO detection: if the packet has ≥34 bytes after the version byte
 
 ## Reconnect
 
-The mobile app implements exponential backoff reconnection (1s → 2s → 4s → 8s → 16s, capped at 30s)
-with a maximum of 5 attempts. User-initiated disconnects cancel reconnection. Credentials from
+UDP gives no feedback, so each side says how things are:
+
+- While it accepts a phone's audio, the desktop sends `KEEPALIVE` every 2 s. A phone that has
+  received at least one and then none for 7 s considers the session lost. Phones never expect
+  them from a desktop that has sent none, so older desktops keep working.
+- A desktop that is closing, or that receives audio from an address it hasn't authorized (it
+  was restarted, or the phone was away longer than the 60 s authorization), answers `BYE`,
+  about once a second. The phone reconnects. `BYE` with reason `0x01` means another phone took
+  over: the phone stops instead, or the two would keep stealing the microphone back.
+- The phone also reconnects if its own recorder delivers nothing for 5 s.
+
+A session that had been working is retried for 30 minutes, at most 5 s apart, following the
+computer to a new address if it was picked from the list. A connection that never worked is
+retried with exponential backoff (1s → 2s → 4s → 8s → 16s) and a maximum of 5 attempts. User-initiated disconnects cancel reconnection. Credentials from
 a successful pairing are reused automatically on reconnect.
 
 ## Not yet decided / open questions
@@ -148,5 +171,3 @@ a successful pairing are reused automatically on reconnect.
   in the `HELLO` reply would fix it.
 - No forward error correction. Opus supports in-band FEC, which would recover isolated
   losses better than concealment does.
-- Jitter buffer depth is fixed at 3 frames. Adapting it to measured jitter would trade
-  latency for robustness automatically instead of being a compile-time choice.

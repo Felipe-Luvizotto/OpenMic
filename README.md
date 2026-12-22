@@ -3,16 +3,56 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Tests](../../actions/workflows/tests.yml/badge.svg)](../../actions/workflows/tests.yml)
 
-Turn your Android or iPhone into a wireless microphone for Linux over your WiFi network — an actively maintained alternative to WoMic and AudioRelay.
+Turn your Android or iPhone into a wireless microphone for Linux, Windows and Mac over your WiFi network — an actively maintained alternative to WoMic and AudioRelay. Free, with no time limit.
 
-- **Desktop app** (Linux only): creates a virtual microphone and receives the audio stream from your phone.
+- **Desktop app** (Linux, Windows, macOS): provides a virtual microphone and receives the audio stream from your phone.
 - **Mobile app** (Android and iOS): captures your phone's microphone and streams it to the desktop app.
 
 The two apps find each other automatically on the same WiFi network (no need to type an IP address), though you can still enter one manually if automatic discovery doesn't work on your network.
 
 Both apps follow your system language — Portuguese or English.
 
+## Installing on Windows
+
+1. Open PowerShell and run:
+
+   ```powershell
+   irm https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.ps1 | iex
+   ```
+
+   It installs Python and Git first if they are missing.
+2. Install [VB-CABLE](https://vb-audio.com/Cable/) once and restart. Windows only lets a signed driver create a microphone, and this free one does it; OpenMic shows a button for it if it is missing.
+3. Open OpenMic from the Start menu. If the firewall asks, allow private networks.
+4. In your call app, choose **CABLE Output** as the microphone.
+
+## Installing on a Mac
+
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install git python opus blackhole-2ch
+curl -fsSL https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.sh | bash
+```
+
+Restart the Mac once, so it notices the new audio device. Then open OpenMic from the Applications folder in your home, allow it to use the local network, and choose **BlackHole 2ch** as the microphone in your call app.
+
 ## Installing on Linux
+
+### From source (recommended)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.sh | bash
+```
+
+Works on any distro with PipeWire or PulseAudio. It installs for your user only (no `sudo`), and if a system package is missing it tells you the exact command to run. Then open OpenMic from the app menu, or:
+
+```bash
+openmic            # start it
+openmic update     # get the latest version: seconds, only the changed files are downloaded
+openmic uninstall  # remove it
+```
+
+On every system there is also a "Check for updates" button in the app, under "Settings and details".
 
 ### AppImage (works on any distro)
 
@@ -43,11 +83,11 @@ If you'd rather not install FUSE at all, run the AppImage in extract-and-run mod
 
 **Audio backend:** OpenMic creates the virtual microphone through PipeWire's PulseAudio compatibility layer (`pactl`). This ships by default on current Ubuntu, Fedora, and Arch — if your distro still uses plain PulseAudio (no PipeWire), the app needs `pactl` on your `PATH`, which PulseAudio also provides, so it should still work.
 
-The AppImage bundles the two libraries it loads at runtime (libopus for audio decoding and PortAudio for playback), so you don't need to install them yourself.
+The AppImage bundles libopus, which it uses to decode the audio, so you don't need to install it yourself.
 
 ### Debian / Ubuntu package
 
-A `.deb` is published on the [Releases page](../../releases) alongside the AppImage. It installs to `/opt/openmic`, adds a launcher entry, and pulls in `libopus0`, `libportaudio2` and `pulseaudio-utils` through your package manager:
+A `.deb` is published on the [Releases page](../../releases) alongside the AppImage. It installs to `/opt/openmic`, adds a launcher entry, and pulls in `libopus0`, `libpulse0` and `pulseaudio-utils` through your package manager:
 
 ```bash
 sudo apt install ./openmic_*_amd64.deb
@@ -66,13 +106,23 @@ It needs `python-opuslib` from the AUR (`yay -S python-opuslib`, or build it the
 
 ### Running in the background
 
-The desktop app registers itself in your system's app launcher the first time it runs (no manual setup). Closing its window minimizes it to the system tray instead of quitting — the server and any connected phone keep running. Right-click the tray icon (or use the "Sair" menu item) to actually quit. Check "Iniciar com o sistema" in the app to have it launch automatically on login.
+The desktop app registers itself in your system's app launcher the first time it runs (no manual setup). Closing its window minimizes it to the system tray instead of quitting — the server and any connected phone keep running. Right-click the tray icon and choose "Quit" to actually quit. Turn on "Start with the system" under "Settings and details" to have it launch on login; if the microphone was on when you last used it, it comes back on by itself.
 
 If your desktop environment has no system tray (some minimal Wayland setups), closing the window quits the app normally instead.
 
 ## Installing on Android / iOS
 
-Android APKs are published on the [Releases page](../../releases) — download and install `OpenMic.apk` (you'll need to allow installing from unknown sources, since it isn't on the Play Store).
+On Android:
+
+1. Open OpenMic on the computer and click **Get the phone app**.
+2. Point the phone's camera at the code and open the link. The app downloads.
+3. Open the downloaded file. If the phone asks, allow installing apps from this source.
+4. If Play Protect says it doesn't know the app, open the details and choose to install anyway. There is no need to turn it off.
+5. Open OpenMic on the phone, pick your computer and confirm the PIN.
+
+After installing, you can take that permission back from the browser: OpenMic keeps working, and only asks again when you install an update. Reading this on the phone? [Download it directly](../../releases/download/android-latest/OpenMic.apk).
+
+When a newer version is out, the app shows a button to download it; that check is the only time it contacts the internet.
 
 While streaming, the Android app shows a persistent "OpenMic ativo" notification. This isn't optional — it runs a foreground service so Android doesn't suspend microphone capture when you lock your screen or switch apps. It goes away when you disconnect.
 
@@ -81,14 +131,19 @@ iOS isn't distributed yet: signing and TestFlight need a paid Apple Developer ac
 ## While you're connected
 
 - **Audio quality**: the phone offers 16, 24 (default) and 48 kbps. Lower survives a congested network; higher sounds better when the WiFi can carry it. Your choice is remembered.
-- **Connection quality**: the desktop app shows live bandwidth, packet loss, jitter and buffer depth — that's how you tell "the WiFi is bad" apart from "the microphone is bad".
-- **Dropouts**: audio frames are played in sequence order with a 60 ms buffer, so reordered packets still land in place and a lost frame is reconstructed by the codec instead of clicking.
+- **Connection quality**: the desktop app shows the audio level, bandwidth and packet loss live — that's how you tell "the WiFi is bad" apart from "the microphone is bad".
+- **Dropouts**: audio frames are played in sequence order, and a lost frame is reconstructed by the codec instead of clicking. The buffer adapts to your WiFi: around 20 ms on a good network, more on a bad one, and it shrinks back after a stall instead of leaving the microphone delayed.
+- **No time limit**: if the WiFi drops or the computer restarts, the phone reconnects by itself, for up to 30 minutes.
 - **Only your phone**: the desktop accepts audio exclusively from a device that completed pairing, so nothing else on the WiFi can push sound into your virtual microphone.
+
+## Artwork
+
+The background images (`desktop/openmic/assets/background.png` and `mobile/assets/background.webp`) are Tokyo Ghoul art. They belong to their authors and are not covered by this project's MIT license. To use others, replace those two files.
 
 ## Developing
 
 ```bash
-# Desktop (Linux)
+# Desktop
 cd desktop
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest      # tests
@@ -101,22 +156,66 @@ flutter test
 flutter analyze
 ```
 
-The protocol between the two apps is documented in [docs/protocol.md](docs/protocol.md). Both test suites run on every push and pull request.
+The protocol between the two apps is documented in [docs/protocol.md](docs/protocol.md). Both test suites run on every push and pull request, the desktop one on Linux, Windows and macOS.
+
+### Publishing a change
+
+Merge it to `main`; there is nothing to build or upload. Desktop installs pick it up with "Check for updates", and a change under `mobile/` is built, signed and published as an APK automatically. Tags (`v1.2.3`) are only needed for a new AppImage and `.deb`.
 
 ---
 
 # Tutorial Português OpenMic 🇧🇷
 
-Transforme seu Android ou iPhone em um microfone sem fio para o Linux pela sua rede WiFi — uma alternativa ao WoMic e AudioRelay mantida ativamente.
+Transforme seu Android ou iPhone em um microfone sem fio para Linux, Windows e Mac pela sua rede WiFi — uma alternativa ao WoMic e AudioRelay mantida ativamente. Grátis e sem limite de tempo.
 
-- **App desktop** (só Linux): cria um microfone virtual e recebe o áudio transmitido pelo celular.
+- **App desktop** (Linux, Windows, macOS): fornece um microfone virtual e recebe o áudio transmitido pelo celular.
 - **App mobile** (Android e iOS): captura o microfone do celular e transmite para o app desktop.
 
 Os dois apps se encontram automaticamente na mesma rede WiFi (sem precisar digitar IP), mas ainda dá pra digitar um manualmente caso a descoberta automática não funcione na sua rede.
 
 Os dois apps seguem o idioma do sistema — português ou inglês.
 
+## Instalando no Windows
+
+1. Abra o PowerShell e rode:
+
+   ```powershell
+   irm https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.ps1 | iex
+   ```
+
+   Ele instala o Python e o Git antes, se faltarem.
+2. Instale o [VB-CABLE](https://vb-audio.com/Cable/) uma vez e reinicie. O Windows só deixa um driver assinado criar um microfone, e esse, grátis, faz isso; o OpenMic mostra um botão para ele se faltar.
+3. Abra o OpenMic pelo menu Iniciar. Se o firewall perguntar, permita em redes privadas.
+4. No app da chamada, escolha **CABLE Output** como microfone.
+
+## Instalando no Mac
+
+Com o [Homebrew](https://brew.sh):
+
+```bash
+brew install git python opus blackhole-2ch
+curl -fsSL https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.sh | bash
+```
+
+Reinicie o Mac uma vez, para ele reconhecer o novo dispositivo de áudio. Depois abra o OpenMic pela pasta Aplicativos do seu usuário, permita o uso da rede local e escolha **BlackHole 2ch** como microfone no app da chamada.
+
 ## Instalando no Linux
+
+### Direto do código (recomendado)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Felipe-Luvizotto/OpenMic/main/install.sh | bash
+```
+
+Funciona em qualquer distro com PipeWire ou PulseAudio. Instala só para o seu usuário (sem `sudo`) e, se faltar algum pacote do sistema, mostra o comando exato para instalar. Depois é só abrir o OpenMic pelo menu de aplicativos, ou:
+
+```bash
+openmic            # abrir
+openmic update     # pegar a versão mais nova: segundos, só baixa os arquivos que mudaram
+openmic uninstall  # remover
+```
+
+Em qualquer sistema, o app também tem um botão "Buscar atualização", em "Ajustes e detalhes".
 
 ### AppImage (funciona em qualquer distro)
 
@@ -147,11 +246,11 @@ Se preferir não instalar o FUSE, dá pra rodar o AppImage em modo de extração
 
 **Backend de áudio:** o OpenMic cria o microfone virtual através da camada de compatibilidade PulseAudio do PipeWire (`pactl`). Isso já vem por padrão no Ubuntu, Fedora e Arch atuais — se sua distro ainda usa PulseAudio puro (sem PipeWire), o app só precisa do `pactl` disponível no `PATH`, que o PulseAudio também fornece, então deve funcionar do mesmo jeito.
 
-O AppImage já inclui as duas bibliotecas que ele carrega em tempo de execução (libopus para decodificar o áudio e PortAudio para tocar), então você não precisa instalar nada disso.
+O AppImage já inclui a libopus, que ele usa para decodificar o áudio, então você não precisa instalar isso.
 
 ### Pacote Debian / Ubuntu
 
-Um `.deb` é publicado na [página de Releases](../../releases) junto com o AppImage. Ele instala em `/opt/openmic`, cria o atalho no menu e resolve `libopus0`, `libportaudio2` e `pulseaudio-utils` pelo seu gerenciador de pacotes:
+Um `.deb` é publicado na [página de Releases](../../releases) junto com o AppImage. Ele instala em `/opt/openmic`, cria o atalho no menu e resolve `libopus0`, `libpulse0` e `pulseaudio-utils` pelo seu gerenciador de pacotes:
 
 ```bash
 sudo apt install ./openmic_*_amd64.deb
@@ -170,13 +269,23 @@ Precisa do `python-opuslib` do AUR (`yay -S python-opuslib`, ou compile do mesmo
 
 ### Rodando em segundo plano
 
-O app desktop se registra sozinho no menu de aplicativos do sistema na primeira vez que roda (sem configuração manual). Fechar a janela minimiza pra bandeja do sistema em vez de sair — o servidor e qualquer celular conectado continuam rodando. Clique com o botão direito no ícone da bandeja (ou use "Sair" no menu) pra realmente encerrar. Marque "Iniciar com o sistema" no app pra ele abrir sozinho no login.
+O app desktop se registra sozinho no menu de aplicativos do sistema na primeira vez que roda (sem configuração manual). Fechar a janela minimiza pra bandeja do sistema em vez de sair — o servidor e qualquer celular conectado continuam rodando. Clique com o botão direito no ícone da bandeja e escolha "Sair" pra realmente encerrar. Ligue "Iniciar com o sistema" em "Ajustes e detalhes" pra ele abrir sozinho no login; se o microfone estava ligado na última vez, ele volta ligado.
 
 Se o seu ambiente desktop não tiver bandeja do sistema (alguns setups mínimos de Wayland), fechar a janela encerra o app normalmente.
 
 ## Instalando no Android / iOS
 
-Os APKs do Android são publicados na [página de Releases](../../releases) — baixe e instale o `OpenMic.apk` (você vai precisar permitir instalação de fontes desconhecidas, já que não está na Play Store).
+No Android:
+
+1. Abra o OpenMic no computador e clique em **Baixar no celular**.
+2. Aponte a câmera do celular para o código e abra o link. O app é baixado.
+3. Abra o arquivo baixado. Se o celular pedir, permita instalar apps desta fonte.
+4. Se o Play Protect avisar que não conhece o app, abra os detalhes e escolha instalar assim mesmo. Não precisa desativar nada.
+5. Abra o OpenMic no celular, escolha o seu computador e confirme o PIN.
+
+Depois de instalar, você pode tirar essa permissão do navegador: o OpenMic continua funcionando, e só vai pedir de novo quando você instalar uma atualização. Está lendo isto no celular? [Baixe direto](../../releases/download/android-latest/OpenMic.apk).
+
+Quando sair versão nova, o app mostra um botão para baixar; essa consulta é a única vez que ele acessa a internet.
 
 Enquanto transmite, o app Android mostra uma notificação persistente "OpenMic ativo". Isso não é opcional — ela roda um serviço em foreground pra o Android não suspender a captura do microfone quando você trava a tela ou troca de app. Some quando você desconecta.
 
@@ -185,14 +294,19 @@ O iOS ainda não é distribuído: assinar e publicar no TestFlight exige conta p
 ## Enquanto estiver conectado
 
 - **Qualidade do áudio**: o celular oferece 16, 24 (padrão) e 48 kbps. Menor aguenta rede congestionada; maior soa melhor quando o WiFi dá conta. A escolha fica salva.
-- **Qualidade da conexão**: o app do computador mostra banda, perda de pacotes, jitter e profundidade do buffer ao vivo — é assim que você separa "o WiFi está ruim" de "o microfone está ruim".
-- **Cortes no áudio**: os quadros são tocados em ordem de sequência com 60 ms de buffer, então pacote fora de ordem ainda cai no lugar certo e quadro perdido é reconstruído pelo codec em vez de dar estalo.
+- **Qualidade da conexão**: o app do computador mostra o nível do áudio, a banda e a perda de pacotes ao vivo — é assim que você separa "o WiFi está ruim" de "o microfone está ruim".
+- **Cortes no áudio**: os quadros são tocados em ordem de sequência, e quadro perdido é reconstruído pelo codec em vez de dar estalo. O buffer se adapta ao seu WiFi: uns 20 ms em rede boa, mais em rede ruim, e volta a encolher depois de uma travada em vez de deixar o microfone atrasado.
+- **Sem limite de tempo**: se o WiFi cair ou o computador reiniciar, o celular reconecta sozinho, por até 30 minutos.
 - **Só o seu celular**: o computador aceita áudio exclusivamente de um aparelho que concluiu o emparelhamento, então nada mais na rede consegue empurrar som pro seu microfone virtual.
+
+## Imagens de fundo
+
+As imagens de fundo (`desktop/openmic/assets/background.png` e `mobile/assets/background.webp`) são artes de Tokyo Ghoul. Pertencem aos seus autores e não são cobertas pela licença MIT deste projeto. Para usar outras, troque esses dois arquivos.
 
 ## Desenvolvendo
 
 ```bash
-# Desktop (Linux)
+# Desktop
 cd desktop
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest      # testes
@@ -205,4 +319,8 @@ flutter test
 flutter analyze
 ```
 
-O protocolo entre os dois apps está documentado em [docs/protocol.md](docs/protocol.md). Os dois conjuntos de testes rodam em todo push e pull request.
+O protocolo entre os dois apps está documentado em [docs/protocol.md](docs/protocol.md). Os dois conjuntos de testes rodam em todo push e pull request, o do desktop em Linux, Windows e macOS.
+
+### Publicando uma mudança
+
+Faça o merge na `main`; não há nada para compilar ou subir. As instalações de computador pegam pelo "Buscar atualização", e uma mudança em `mobile/` é compilada, assinada e publicada como APK automaticamente. Tags (`v1.2.3`) só são necessárias para gerar AppImage e `.deb` novos.

@@ -1,9 +1,13 @@
 package dev.openmic.openmic_mobile
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.app.ActivityCompat
@@ -65,6 +69,30 @@ class MainActivity : FlutterActivity() {
                 "stopForegroundService" -> {
                     stopStreamingForegroundService()
                     result.success(null)
+                }
+                "minCaptureBufferBytes" -> {
+                    // Zero or negative means the format isn't supported; the
+                    // Dart side then leaves the recorder's default alone.
+                    result.success(
+                        AudioRecord.getMinBufferSize(
+                            call.argument<Int>("sampleRate") ?: 48000,
+                            AudioFormat.CHANNEL_IN_MONO,
+                            AudioFormat.ENCODING_PCM_16BIT
+                        )
+                    )
+                }
+                "appVersionCode" -> {
+                    val info = packageManager.getPackageInfo(packageName, 0)
+                    @Suppress("DEPRECATION")
+                    result.success(info.versionCode)
+                }
+                "openUrl" -> {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("url"))))
+                        result.success(null)
+                    } catch (e: ActivityNotFoundException) {
+                        result.error("no_browser", e.message, null)
+                    }
                 }
                 else -> result.notImplemented()
             }

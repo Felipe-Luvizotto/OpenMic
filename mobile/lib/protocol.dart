@@ -12,6 +12,11 @@ class Protocol {
   static const int pairAck = 0x06;
   static const int audioOpus = 0x07;    // Opus-encoded audio frame
 
+  static const int keepAlive = 0x08;    // desktop is still listening
+
+  /// BYE reason: another phone took over the microphone.
+  static const int byeReplaced = 0x01;
+
   static const int version = 0x01;
 
   static const int sampleRate = 48000;
@@ -169,7 +174,9 @@ class Protocol {
           'authToken': packet.sublist(1 + deviceIdLen, 1 + deviceIdLen + authTokenLen),
         };
       case bye:
-        return {'type': bye};
+        return {'type': bye, 'reason': packet.length > 1 ? packet[1] : null};
+      case keepAlive:
+        return {'type': keepAlive};
       default:
         return null;
     }

@@ -16,7 +16,7 @@ Until that changes, you can build and install it yourself. Everything below need
 ## Build and install
 
 ```bash
-git clone https://github.com/blackxzin/OpenMic.git
+git clone https://github.com/Felipe-Luvizotto/OpenMic.git
 cd OpenMic/mobile
 flutter pub get
 cd ios && pod install && cd ..

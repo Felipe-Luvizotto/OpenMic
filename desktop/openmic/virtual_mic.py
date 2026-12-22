@@ -18,6 +18,9 @@ class VirtualMicError(RuntimeError):
 
 
 class VirtualMic:
+    # What other apps call the microphone.
+    name = SOURCE_NAME
+
     def __init__(self):
         self._sink_module_id: int | None = None
         self._source_module_id: int | None = None

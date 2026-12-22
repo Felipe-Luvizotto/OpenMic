@@ -30,7 +30,7 @@ class TestServerThreadRestart(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def test_stop_then_restart_on_same_port_does_not_raise(self):
-        bridge = AudioBridge("OpenMicSink")
+        bridge = AudioBridge()
         signals = main.ServerSignals()
         errors: list[str] = []
         # A dedicated signal, so this assertion doesn't depend on the

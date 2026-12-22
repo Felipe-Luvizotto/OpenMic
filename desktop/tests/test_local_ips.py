@@ -5,10 +5,11 @@ real LAN interface but are never reachable from the phone — picking one as
 the suggested "use this" address silently breaks connecting.
 """
 
+import sys
 import unittest
 from unittest.mock import MagicMock, patch
 
-from openmic.net_ifaces import get_local_ips, is_virtual_iface as _is_virtual_iface
+from openmic.net_ifaces import _adapter_ips, get_local_ips, is_virtual_iface as _is_virtual_iface
 
 
 class TestIsVirtualIface(unittest.TestCase):
@@ -29,6 +30,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "Linux only")
 class TestGetLocalIps(unittest.TestCase):
     """`ip -4 -o addr show` parsing and ordering, without touching the host."""
 
@@ -69,3 +71,28 @@ class TestGetLocalIps(unittest.TestCase):
         with patch("openmic.net_ifaces.subprocess.run", side_effect=FileNotFoundError), \
              patch("openmic.net_ifaces.socket.socket", side_effect=OSError):
             self.assertEqual(get_local_ips(), ["127.0.0.1"])
+
+
+class TestAdapterIps(unittest.TestCase):
+    """Windows/macOS listing, by adapter description."""
+
+    def _run(self, default: str):
+        def adapter(name, *ips):
+            return MagicMock(nice_name=name, ips=[MagicMock(ip=ip, is_IPv4=True) for ip in ips])
+
+        adapters = [
+            adapter("Hyper-V Virtual Ethernet Adapter", "172.20.0.1"),
+            adapter("Software Loopback Interface 1", "127.0.0.1"),
+            adapter("Realtek PCIe GbE", "169.254.3.4"),
+            adapter("Intel(R) Ethernet", "10.0.0.7"),
+            adapter("Intel(R) Wi-Fi 6", "192.168.0.42"),
+        ]
+        with patch("ifaddr.get_adapters", return_value=adapters), \
+             patch("openmic.net_ifaces._default_route_ip", return_value=default):
+            return _adapter_ips()
+
+    def test_the_address_in_use_comes_first(self):
+        self.assertEqual(self._run("192.168.0.42"), ["192.168.0.42", "10.0.0.7"])
+
+    def test_a_vpn_route_does_not_hide_the_real_address(self):
+        self.assertEqual(self._run("172.20.0.1"), ["10.0.0.7", "192.168.0.42"])

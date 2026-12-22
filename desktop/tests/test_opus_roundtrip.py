@@ -1,4 +1,4 @@
-"""End-to-end codec test with the real libopus, no network and no PortAudio.
+"""End-to-end codec test with the real libopus, no network and no audio server.
 
 The unit tests stub the codec out, so this is the one place that proves the
 actual decoder accepts our frames and that packet-loss concealment produces
@@ -28,32 +28,31 @@ def tone_frames(count: int) -> list[bytes]:
 class TestOpusRoundTrip(unittest.TestCase):
     def setUp(self):
         self.encoder = OpusEncoder()
-        self.bridge = AudioBridge(sink_device_name="test")
+        self.bridge = AudioBridge()
         self.bridge.noise_suppression_enabled = False
         self.bridge._opus_decoder = OpusDecoder()
 
-    def _drain(self) -> bytes:
-        out = b""
-        while not self.bridge._queue.empty():
-            out += self.bridge._queue.get_nowait()
-        return out
+    def _drain(self, frames: int = 20) -> bytes:
+        return self.bridge.render(
+            frames * protocol.OPUS_FRAME_SAMPLES * protocol.SAMPLE_WIDTH
+        )
 
     def test_encoded_frames_decode_back_to_audio(self):
-        for sequence, frame in enumerate(tone_frames(20)):
+        for sequence, frame in enumerate(tone_frames(10)):
             self.bridge.push_opus(sequence, self.encoder.encode(frame))
-        decoded = np.frombuffer(self._drain(), dtype=np.int16)
+        decoded = np.frombuffer(self._drain(10), dtype=np.int16)
         self.assertGreater(len(decoded), 0)
         # Same signal level as went in, not silence or garbage.
         rms = float(np.sqrt(np.mean(decoded.astype(np.float64) ** 2)))
         self.assertGreater(rms, 1000.0)
 
     def test_concealed_frame_is_audio_not_silence(self):
-        frames = tone_frames(20)
+        frames = tone_frames(10)
         for sequence, frame in enumerate(frames):
-            if sequence == 10:
+            if sequence == 5:
                 continue  # this datagram "never arrived"
             self.bridge.push_opus(sequence, self.encoder.encode(frame))
-        decoded = np.frombuffer(self._drain(), dtype=np.int16)
+        decoded = np.frombuffer(self._drain(10), dtype=np.int16)
         self.assertEqual(self.bridge.stats().lost, 1)
         # Concealment extrapolates the tone; a flat gap would show up as a
         # run of zeros the length of a frame.

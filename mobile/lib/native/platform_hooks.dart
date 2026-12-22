@@ -21,10 +21,46 @@ Future<void> startForegroundService() => _invoke('startForegroundService');
 
 Future<void> stopForegroundService() => _invoke('stopForegroundService');
 
-Future<void> _invoke(String method) async {
+/// The smallest capture buffer this phone supports, in bytes; null when the
+/// platform default should be used.
+///
+/// The recorder only hands audio over once its whole buffer is full, and by
+/// default it asks for twice the minimum — which holds every word back for
+/// twice as long as needed and then sends it as a burst.
+Future<int?> minCaptureBufferBytes(int sampleRate) async {
+  if (!Platform.isAndroid) return null;
+  try {
+    final int? bytes = await _nativeChannel.invokeMethod<int>(
+      'minCaptureBufferBytes',
+      <String, int>{'sampleRate': sampleRate},
+    );
+    return bytes != null && bytes > 0 ? bytes : null;
+  } on PlatformException {
+    return null;
+  } on MissingPluginException {
+    return null;
+  }
+}
+
+/// This build's number, as given to `flutter build --build-number`.
+Future<int?> appVersionCode() async {
+  if (!Platform.isAndroid) return null;
+  try {
+    return await _nativeChannel.invokeMethod<int>('appVersionCode');
+  } on PlatformException {
+    return null;
+  } on MissingPluginException {
+    return null;
+  }
+}
+
+/// Opens [url] in the browser.
+Future<void> openUrl(String url) => _invoke('openUrl', <String, String>{'url': url});
+
+Future<void> _invoke(String method, [Object? arguments]) async {
   if (!Platform.isAndroid) return;
   try {
-    await _nativeChannel.invokeMethod(method);
+    await _nativeChannel.invokeMethod<void>(method, arguments);
   } on PlatformException {
     // Best-effort: streaming still works without these, it's just more
     // exposed to the radio idling down or the OS suspending capture.

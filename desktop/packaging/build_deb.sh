@@ -33,7 +33,8 @@ PKG_DIR="build/deb/openmic_${VERSION}_amd64"
 
 echo "Bundling with PyInstaller..."
 rm -rf build/deb dist/OpenMic OpenMic.spec
-"$VENV_PYINSTALLER" --name OpenMic --onedir --windowed --noconfirm main.py
+"$VENV_PYINSTALLER" --name OpenMic --onedir --windowed --noconfirm \
+    --add-data "openmic/assets:openmic/assets" main.py
 
 echo "Assembling package tree..."
 install -d "$PKG_DIR/DEBIAN"
@@ -58,17 +59,17 @@ Categories=AudioVideo;Audio;
 Terminal=false
 DESKTOP
 
-# libopus0 and libportaudio2 are dlopen'd by name at runtime (opuslib and
-# sounddevice), so the package manager has to guarantee them — PyInstaller
-# can't see those imports. pulseaudio-utils provides pactl, which is how the
-# virtual microphone is created.
+# libopus0 and libpulse0 (libpulse-simple) are dlopen'd by name at runtime, so
+# the package manager has to guarantee them — PyInstaller can't see those.
+# pulseaudio-utils provides pactl, which is how the virtual microphone is
+# created.
 cat > "$PKG_DIR/DEBIAN/control" <<CONTROL
 Package: openmic
 Version: ${VERSION}
 Section: sound
 Priority: optional
 Architecture: amd64
-Depends: libopus0, libportaudio2, pulseaudio-utils
+Depends: libopus0, libpulse0, pulseaudio-utils
 Maintainer: OpenMic contributors
 Description: Use your phone as a wireless microphone
  Creates a virtual microphone on Linux and streams audio to it from the

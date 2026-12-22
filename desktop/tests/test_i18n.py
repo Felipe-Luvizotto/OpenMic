@@ -32,14 +32,14 @@ class TestTranslation(unittest.TestCase):
 
     def test_translates_and_interpolates(self):
         i18n.set_language("pt")
-        self.assertEqual(i18n.tr("port"), "Porta:")
-        self.assertIn("192.168.0.10", i18n.tr("use_this_address", ip="192.168.0.10"))
+        self.assertEqual(i18n.tr("autostart"), "Iniciar com o sistema")
+        self.assertIn("192.168.0.10", i18n.tr("status_waiting_hint", ip="192.168.0.10"))
 
     def test_unknown_key_returns_the_key(self):
         self.assertEqual(i18n.tr("no_such_string"), "no_such_string")
 
     def test_missing_placeholder_does_not_raise(self):
-        self.assertIsInstance(i18n.tr("use_this_address"), str)
+        self.assertIsInstance(i18n.tr("status_waiting_hint"), str)
 
     def test_unsupported_language_falls_back(self):
         i18n.set_language("ja")

@@ -129,6 +129,65 @@ class TestAuthorizedAudio(_AuthorizationCase):
         self._send_opus(self.phone, sequence=2)
         self.assertEqual(self.bridge.push_opus.call_count, 2)
 
+    def test_last_phone_to_connect_takes_over(self):
+        self.store.add(bytes(range(16)), bytes(range(16, 32)), "Second")
+        self._pair(self.phone)
+        second = ("10.0.0.6", 4001)
+        self.protocol.datagram_received(
+            p.pack_hello_paired(bytes(range(16)), bytes(range(16, 32)), "Second"), second
+        )
+        self._send_opus(self.phone)
+        self.bridge.push_opus.assert_not_called()
+        # ...and the phone that lost its turn can't end the new session.
+        self.protocol.datagram_received(p.pack_bye(), self.phone)
+        self.protocol._on_bye.assert_not_called()
+        self._send_opus(second)
+        self.bridge.push_opus.assert_called_once()
+
+    def test_unpairing_cuts_off_a_phone_that_is_streaming(self):
+        self._pair(self.phone)
+        self._send_opus(self.phone, sequence=1)
+        for device in self.store.list_all():
+            self.store.remove(bytes.fromhex(device["device_id"]))
+        self._send_opus(self.phone, sequence=2)
+        self.bridge.push_opus.assert_called_once()
+
+    def test_handshake_starts_a_fresh_stream(self):
+        self._pair(self.phone)
+        self.bridge.begin_stream.assert_called_once()
+
+
+class TestTellingThePhone(_AuthorizationCase):
+    """The phone can't see over UDP whether it is being heard."""
+
+    def _received(self, addr):
+        return [data for to, data in self.transport.sent if to == addr]
+
+    def test_phone_unknown_after_a_restart_is_told_to_reconnect(self):
+        for sequence in range(100):
+            self._send_opus(self.phone, sequence)
+        self.assertEqual(self._received(self.phone), [p.pack_bye()] * 2)
+
+    def test_only_the_accepted_phone_gets_keepalives(self):
+        self.protocol.send_keepalive()
+        self.assertEqual(self.transport.sent, [])
+        self._pair(self.phone)
+        self.protocol.send_keepalive()
+        self.assertEqual(self._received(self.phone)[-1], p.pack_keepalive())
+
+    def test_replaced_phone_is_told_not_to_come_back(self):
+        self._pair(self.phone)
+        self.transport.sent.clear()
+        other = ("10.0.0.6", 4001)
+        self._pair(other)
+        self._send_opus(self.phone)
+        self.assertEqual(self._received(self.phone), [p.pack_bye(p.BYE_REPLACED)] * 2)
+
+    def test_closing_the_app_says_goodbye(self):
+        self._pair(self.phone)
+        self.protocol.say_goodbye()
+        self.assertEqual(self._received(self.phone)[-1], p.pack_bye())
+
 
 if __name__ == "__main__":
     unittest.main()

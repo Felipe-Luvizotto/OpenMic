@@ -1,29 +1,42 @@
-"""Reorder, dedupe and gap-detect the UDP audio stream before decoding.
+"""Adaptive, sequence-ordered playout buffer for the UDP audio stream.
 
-The phone sends one datagram per 20 ms audio frame, each stamped with a
-32-bit sequence number. UDP gives no ordering and no delivery guarantee, so
-handing packets straight to the decoder in arrival order plays reordered
-frames backwards, plays duplicates twice, and hides losses (the next frame
-just plays early, which sounds like a click). This buffer holds a couple of
-frames back so late arrivals still land in their own slot, and reports a
-missing frame as an explicit ``None`` so the caller can run packet-loss
-concealment instead.
+The network thread ``push``es frames as they arrive; the audio output thread
+``pop``s one frame every 20 ms. UDP reorders, duplicates and drops packets,
+and WiFi delivers them in bursts, so some frames have to be held back — but
+every held frame is 20 ms of delay the listener hears.
 
-Depth is a latency/robustness trade: every held frame is 20 ms of added
-delay. Three frames (60 ms) absorbs typical home-WiFi reordering without
-being audible as lag.
+The amount held (the *cushion*) therefore follows the network instead of
+being fixed:
+
+- when the buffer runs dry the caller conceals the gap, which leaves playback
+  one frame further behind the network, and the cushion we aim for grows;
+- when more frames than the cushion sat unused for a whole second, the excess
+  is squeezed out one frame at a time (``Playout.merge_with``), so a WiFi
+  stall doesn't leave the microphone lagging for the rest of the call;
+- after ten clean seconds the cushion shrinks again.
 """
 
+import threading
 from dataclasses import dataclass, replace
+from enum import Enum
 from typing import Optional
 
 SEQ_SPACE = 1 << 32
 _HALF_SPACE = SEQ_SPACE // 2
 
-DEFAULT_DEPTH = 3
-# A jump bigger than this is a new stream (phone reconnected and restarted
-# its counter), not a burst of loss — concealing it frame by frame would
-# stall audio for as long as the gap.
+MIN_CUSHION = 1  # frames left after a pop; 1 still tolerates a swapped pair
+MAX_CUSHION = 5  # 100 ms: past this, lag is worse than an occasional gap
+# Frames beyond the cushion that are discarded outright rather than squeezed
+# out: after a long stall the old audio is no longer worth hearing.
+MAX_BACKLOG = 10
+TRIM_WINDOW = 50  # pops (1 s) of proven excess before squeezing
+RELAX_AFTER = 500  # pops (10 s) without running dry before shrinking
+# Pops (0.5 s) without any frame before the stream counts as stopped.
+IDLE_AFTER = 25
+
+# A jump bigger than this, in either direction, is a new stream (the phone
+# reconnected and restarted its counter), not a burst of loss or a very late
+# packet.
 DEFAULT_MAX_GAP = 100
 
 
@@ -47,6 +60,8 @@ class JitterStats:
     late: int = 0
     reordered: int = 0
     resyncs: int = 0
+    underruns: int = 0
+    trimmed: int = 0
 
     @property
     def loss_percent(self) -> float:
@@ -54,16 +69,50 @@ class JitterStats:
         return (self.lost / total * 100.0) if total else 0.0
 
 
-class JitterBuffer:
-    """Sequence-ordered playout buffer for fixed-duration audio frames."""
+class PlayoutKind(Enum):
+    FRAME = "frame"
+    LOST = "lost"  # this slot never arrived, but later ones did
+    EMPTY = "empty"  # nothing to play right now; the slot is still expected
+    IDLE = "idle"  # no stream (not started, stopped, or still filling)
 
-    def __init__(self, depth: int = DEFAULT_DEPTH, max_gap: int = DEFAULT_MAX_GAP):
-        self._depth = max(0, depth)
+
+@dataclass(frozen=True)
+class Playout:
+    kind: PlayoutKind
+    payload: Optional[bytes] = None
+    # Set when playback is running behind: play both frames in the time of
+    # one (crossfaded) to win back 20 ms.
+    merge_with: Optional[bytes] = None
+
+
+_LOST = Playout(PlayoutKind.LOST)
+_EMPTY = Playout(PlayoutKind.EMPTY)
+_IDLE = Playout(PlayoutKind.IDLE)
+
+
+class JitterBuffer:
+    """Thread-safe: one pushing thread, one popping thread."""
+
+    def __init__(self, max_gap: int = DEFAULT_MAX_GAP):
         self._max_gap = max(1, max_gap)
+        self._lock = threading.Lock()
+        self._stats = JitterStats()
+        self._forget_stream()
+
+    def _forget_stream(self) -> None:
         self._frames: dict[int, bytes] = {}
         self._next: Optional[int] = None
         self._highest: Optional[int] = None
-        self._stats = JitterStats()
+        self._playing = False
+        self._cushion = MIN_CUSHION
+        self._empty_run = 0
+        self._clean_pops = 0
+        self._to_trim = 0
+        self._restart_window()
+
+    def _restart_window(self) -> None:
+        self._window_pops = 0
+        self._window_min: Optional[int] = None
 
     @property
     def stats(self) -> JitterStats:
@@ -75,77 +124,119 @@ class JitterBuffer:
         return len(self._frames)
 
     @property
-    def depth(self) -> int:
-        return self._depth
+    def cushion(self) -> int:
+        """Frames the buffer currently wants in reserve."""
+        return self._cushion
 
     def reset(self) -> None:
         """Forget the stream. Counters stay — they describe the whole session."""
-        self._frames = {}
-        self._next = None
-        self._highest = None
+        with self._lock:
+            self._forget_stream()
 
-    def push(self, sequence: int, payload: bytes) -> list[Optional[bytes]]:
-        """Accept one frame; return the frames now ready to play, in order.
-
-        A ``None`` entry marks a frame that never arrived.
-        """
+    def push(self, sequence: int, payload: bytes) -> None:
         sequence &= 0xFFFFFFFF
-        self._stats = replace(self._stats, received=self._stats.received + 1)
-
-        if self._next is None:
-            self._start_at(sequence)
-        elif seq_diff(sequence, self._next) > self._max_gap:
-            # New stream: drain what we still hold, then follow the new counter.
-            drained = self.flush()
-            self._start_at(sequence)
-            self._stats = replace(self._stats, resyncs=self._stats.resyncs + 1)
+        with self._lock:
+            self._count(received=1)
+            if self._next is not None and abs(seq_diff(sequence, self._next)) > self._max_gap:
+                # Backwards counts too: a reconnected phone starts over at 0,
+                # and treating that as "late" would mute it for as long as
+                # the previous session lasted.
+                self._forget_stream()
+                self._count(resyncs=1)
+            if self._next is None:
+                self._next = sequence
+                self._highest = sequence
+            elif seq_diff(sequence, self._next) < 0:
+                if self._playing:
+                    # Its slot already played; playing it now would stutter.
+                    self._count(late=1)
+                    return
+                # Nothing has played yet, so the stream simply starts earlier.
+                self._next = sequence
+            if sequence in self._frames:
+                self._count(duplicates=1)
+                return
+            if seq_diff(sequence, self._highest) < 0:
+                self._count(reordered=1)
+            else:
+                self._highest = sequence
             self._frames[sequence] = payload
-            return drained + self._drain_to_depth()
-        elif seq_diff(sequence, self._next) < 0:
-            # Already played past this slot — playing it now would be audible
-            # as a stutter, and it can no longer be ordered correctly.
-            self._stats = replace(self._stats, late=self._stats.late + 1)
-            return []
-        elif sequence in self._frames:
-            self._stats = replace(self._stats, duplicates=self._stats.duplicates + 1)
-            return []
+            if self._playing:
+                self._drop_stale()
 
-        if self._highest is not None and seq_diff(sequence, self._highest) < 0:
-            self._stats = replace(self._stats, reordered=self._stats.reordered + 1)
-        if self._highest is None or seq_diff(sequence, self._highest) > 0:
-            self._highest = sequence
+    def pop(self) -> Playout:
+        """The next 20 ms slot. Called once per frame of playback."""
+        with self._lock:
+            if not self._playing:
+                if len(self._frames) <= self._cushion:
+                    return _IDLE
+                self._playing = True
+                self._drop_stale()
 
-        self._frames[sequence] = payload
-        return self._drain_to_depth()
+            if not self._frames:
+                return self._run_dry()
 
-    def flush(self) -> list[Optional[bytes]]:
-        """Emit every held frame in order, filling internal holes with None."""
-        if not self._frames:
-            return []
-        out: list[Optional[bytes]] = []
-        while self._frames:
-            out.extend(self._emit_one())
-        return out
+            self._empty_run = 0
+            payload = self._take_next()
+            merge_with = None
+            if payload is not None and self._to_trim > 0:
+                merge_with = self._frames.pop(self._next, None)
+                if merge_with is not None:
+                    self._next = (self._next + 1) & 0xFFFFFFFF
+                    self._to_trim -= 1
+                    self._count(emitted=1, trimmed=1)
+            self._adapt()
+            if payload is None:
+                return _LOST
+            return Playout(PlayoutKind.FRAME, payload, merge_with)
 
-    def _start_at(self, sequence: int) -> None:
-        self._frames = {}
-        self._next = sequence
-        self._highest = sequence
+    # -------------------------------------------------- lock already held
 
-    def _drain_to_depth(self) -> list[Optional[bytes]]:
-        out: list[Optional[bytes]] = []
-        while len(self._frames) > self._depth:
-            out.extend(self._emit_one())
-        return out
+    def _count(self, **increments: int) -> None:
+        self._stats = replace(
+            self._stats,
+            **{name: getattr(self._stats, name) + n for name, n in increments.items()},
+        )
 
-    def _emit_one(self) -> list[Optional[bytes]]:
-        """Advance the playout point by one frame."""
-        assert self._next is not None
-        current = self._next
-        self._next = (current + 1) & 0xFFFFFFFF
-        payload = self._frames.pop(current, None)
-        if payload is None:
-            self._stats = replace(self._stats, lost=self._stats.lost + 1)
-            return [None]
-        self._stats = replace(self._stats, emitted=self._stats.emitted + 1)
-        return [payload]
+    def _take_next(self) -> Optional[bytes]:
+        payload = self._frames.pop(self._next, None)
+        self._next = (self._next + 1) & 0xFFFFFFFF
+        self._count(**({"lost": 1} if payload is None else {"emitted": 1}))
+        return payload
+
+    def _run_dry(self) -> Playout:
+        self._empty_run += 1
+        if self._empty_run == 1:
+            self._count(underruns=1)
+            self._cushion = min(MAX_CUSHION, self._cushion + 1)
+            self._clean_pops = 0
+            self._to_trim = 0
+            self._restart_window()
+        if self._empty_run >= IDLE_AFTER:
+            self._playing = False
+            self._empty_run = 0
+            return _IDLE
+        return _EMPTY
+
+    def _adapt(self) -> None:
+        left = len(self._frames)
+        self._window_min = left if self._window_min is None else min(self._window_min, left)
+        self._window_pops += 1
+        if self._window_pops >= TRIM_WINDOW:
+            self._to_trim = max(0, self._window_min - self._cushion)
+            self._restart_window()
+        self._clean_pops += 1
+        if self._clean_pops >= RELAX_AFTER:
+            self._cushion = max(MIN_CUSHION, self._cushion - 1)
+            self._clean_pops = 0
+
+    def _drop_stale(self) -> None:
+        if len(self._frames) <= self._cushion + MAX_BACKLOG:
+            return
+        while len(self._frames) > self._cushion + 1:
+            oldest = min(self._frames, key=lambda s: seq_diff(s, self._next))
+            del self._frames[oldest]
+            self._next = (oldest + 1) & 0xFFFFFFFF
+            self._count(trimmed=1)
+        self._to_trim = 0
+        self._restart_window()

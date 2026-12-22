@@ -12,6 +12,7 @@ from unittest.mock import patch
 from openmic import desktop_entry
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "Linux only")
 class TestAutostartEntry(unittest.TestCase):
     def setUp(self):
         icons_dir = self._tmp_dir()
@@ -59,6 +60,21 @@ class TestAutostartEntry(unittest.TestCase):
     def test_disabling_when_never_enabled_does_not_raise(self):
         desktop_entry.set_autostart_enabled(False)  # no entry exists yet
         self.assertFalse(desktop_entry.is_autostart_enabled())
+
+
+@unittest.skipIf(sys.platform.startswith("linux"), "Windows and macOS only")
+class TestNativeAutostart(unittest.TestCase):
+    """Against the real registry / LaunchAgents folder."""
+
+    def test_round_trip(self):
+        if desktop_entry.is_autostart_enabled():
+            self.skipTest("OpenMic is set to start with this machine")
+        self.addCleanup(desktop_entry.set_autostart_enabled, False)
+        desktop_entry.set_autostart_enabled(True)
+        self.assertTrue(desktop_entry.is_autostart_enabled())
+        desktop_entry.set_autostart_enabled(False)
+        self.assertFalse(desktop_entry.is_autostart_enabled())
+        desktop_entry.set_autostart_enabled(False)  # already off
 
 
 if __name__ == "__main__":

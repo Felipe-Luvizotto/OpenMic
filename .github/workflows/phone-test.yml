@@ -1,0 +1,90 @@
+name: Phone test
+
+# The real APK on an emulated phone, streaming to the real desktop app: pairs,
+# then checks the sound survives a dark screen, an alarm, a network outage and
+# the desktop restarting. Screenshots of both apps are kept as an artifact.
+on:
+  pull_request:
+    paths:
+      - "mobile/**"
+      - "desktop/**"
+      - ".github/workflows/phone-test.yml"
+
+concurrency:
+  group: phone-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: desktop/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libegl1 libopus0 libxkbcommon-x11-0 libdbus-1-3 \
+            pulseaudio pulseaudio-utils fonts-dejavu
+          pip install -r desktop/requirements.txt grpcio-tools
+
+      - name: Build the app
+        working-directory: mobile
+        # A release build, like the published one, signed with the debug key.
+        run: flutter build apk --release --target-platform android-x64
+
+      - name: Set up audio
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=Speakers
+          pactl set-default-sink Speakers
+
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run on an emulated phone
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PYTHON_KEYRING_BACKEND: keyring.backends.fail.Keyring
+          OPENMIC_LANG: en
+          QEMU_AUDIO_DRV: none  # the test injects the sound itself
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -allow-host-audio -grpc 8554
+          script: |
+            mkdir -p phone-test
+            adb shell settings put global hide_error_dialogs 1
+            adb install -g mobile/build/app/outputs/flutter-apk/app-release.apk
+            python desktop/tests/phone_e2e.py phone-test
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-test
+          path: phone-test
