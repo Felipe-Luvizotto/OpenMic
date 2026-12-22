@@ -62,6 +62,8 @@ pub struct Bridge {
     /// Remove everything but speech, not only steady noise.
     pub voice_only: AtomicBool,
     level: AtomicU32,
+    /// Set while the microphone is being tested.
+    echo: Mutex<Option<Echo>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -76,6 +78,7 @@ impl Default for Bridge {
             gain_percent: AtomicU32::new(100),
             denoise: AtomicBool::new(true),
             voice_only: AtomicBool::new(true),
+            echo: Mutex::default(),
             level: AtomicU32::new(0),
         }
     }
@@ -129,6 +132,49 @@ impl Bridge {
     }
 }
 
+/// What the microphone just said, on its way to the person's own ears.
+#[derive(Default)]
+struct Echo {
+    samples: VecDeque<i16>,
+    playing: bool,
+}
+
+/// How much is kept at hand, since two sound devices never take turns evenly.
+const ECHO_RESERVE: usize = FRAME * 2; // 40 ms
+/// The devices' clocks differ, so it would otherwise pile up.
+const ECHO_LIMIT: usize = FRAME * 10;
+
+impl Bridge {
+    /// Whether to keep the sound for [`Self::hear`].
+    pub fn set_echo(&self, on: bool) {
+        *lock(&self.echo) = on.then(Echo::default);
+    }
+
+    /// The microphone exactly as other apps get it, a moment later.
+    pub fn hear(&self, out: &mut [i16]) {
+        out.fill(0);
+        if let Some(echo) = lock(&self.echo).as_mut() {
+            let needed = if echo.playing { out.len() } else { out.len().max(ECHO_RESERVE) };
+            echo.playing = echo.samples.len() >= needed;
+            if echo.playing {
+                for (sample, heard) in out.iter_mut().zip(std::iter::from_fn(|| echo.samples.pop_front())) {
+                    *sample = heard;
+                }
+            }
+        }
+    }
+
+    fn feed_echo(&self, said: &[i16]) {
+        if let Some(echo) = lock(&self.echo).as_mut() {
+            echo.samples.extend(said);
+            if echo.samples.len() > ECHO_LIMIT.max(said.len() * 2) {
+                let extra = echo.samples.len() - ECHO_RESERVE;
+                echo.samples.drain(..extra);
+            }
+        }
+    }
+}
+
 /// The audio thread's side.
 pub struct Renderer {
     decoder: Decoder,
@@ -162,6 +208,7 @@ impl Renderer {
             *sample = (f32::from(self.ready.pop_front().unwrap_or(0)) * gain) as i16;
             peak = peak.max(sample.unsigned_abs());
         }
+        bridge.feed_echo(out);
         // Up at once, down over some 200 ms.
         let level = (f32::from(peak) / 32768.0).max(bridge.level() * 0.85);
         bridge.level.store(level.to_bits(), Relaxed);
@@ -260,6 +307,38 @@ mod tests {
         let mut out = [0i16; 480];
         renderer.render(&bridge, &mut out);
         assert!(out.iter().all(|&s| s == i16::MIN));
+    }
+
+    #[test]
+    fn a_test_plays_what_others_hear() {
+        let bridge = quiet_bridge();
+        bridge.set_gain(200);
+        let mut renderer = Renderer::new().unwrap();
+        let (mut said, mut heard) = ([0i16; 480], [1i16; 480]);
+        bridge.hear(&mut heard);
+        assert!(heard.iter().all(|&s| s == 0), "not testing: silence");
+        bridge.set_echo(true);
+        for n in 0..6 {
+            bridge.push(n, pcm(1000));
+        }
+        for _ in 0..4 {
+            renderer.render(&bridge, &mut said);
+        }
+        bridge.hear(&mut heard);
+        assert!(heard.iter().all(|&s| s == 2000), "the volume counts too");
+        bridge.set_echo(false);
+        bridge.hear(&mut heard);
+        assert!(heard.iter().all(|&s| s == 0));
+    }
+
+    #[test]
+    fn a_slow_speaker_does_not_fall_behind() {
+        let bridge = quiet_bridge();
+        bridge.set_echo(true);
+        for _ in 0..1000 {
+            bridge.feed_echo(&[1; 480]);
+            assert!(lock(&bridge.echo).as_ref().unwrap().samples.len() <= ECHO_LIMIT);
+        }
     }
 
     #[test]

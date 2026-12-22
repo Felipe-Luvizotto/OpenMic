@@ -258,6 +258,7 @@ export component AppWindow inherits Window {
     in property <int> volume: 100;
     in property <bool> denoise: true;
     in property <bool> voice-only: true;
+    in property <bool> testing;
     in property <bool> autostart;
     in property <int> port: 45820;
     in property <string> addresses;
@@ -273,6 +274,7 @@ export component AppWindow inherits Window {
 
     callback toggle-mic;
     callback get-cable;
+    callback toggle-test;
     callback volume-changed(int);
     callback denoise-toggled(bool);
     callback voice-only-toggled(bool);
@@ -327,6 +329,21 @@ export component AppWindow inherits Window {
                 }
                 if root.connected: Meter { levels: root.levels; }
                 if root.connected: Note { text: root.quality; horizontal-alignment: center; }
+                if root.connected: HorizontalLayout {
+                    alignment: center;
+                    PushButton {
+                        text: root.testing
+                            ? (Lang.pt ? "Parar teste" : "Stop testing")
+                            : (Lang.pt ? "Testar microfone" : "Test microphone");
+                        clicked => { root.toggle-test(); }
+                    }
+                }
+                if root.testing: Note {
+                    horizontal-alignment: center;
+                    text: Lang.pt
+                        ? "Fale no celular para se ouvir. Use fone, para não dar eco."
+                        : "Talk to the phone to hear yourself. Use headphones, so it doesn't echo.";
+                }
             }
 
             Card {

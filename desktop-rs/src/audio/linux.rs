@@ -121,7 +121,8 @@ struct Playback {
 unsafe impl Send for Playback {}
 
 impl Playback {
-    fn open() -> Result<Self, String> {
+    /// Without a name, plays on the speakers in use.
+    fn open(device: Option<&str>, label: &CStr) -> Result<Self, String> {
         // Safety: these are the declarations in pulse/simple.h and error.h.
         unsafe {
             let library = Library::new("libpulse-simple.so.0").map_err(|e| e.to_string())?;
@@ -138,10 +139,10 @@ impl Playback {
                 minreq: CHUNK_MS * per_ms,
                 fragsize: u32::MAX,
             };
-            let sink = std::ffi::CString::new(SINK).map_err(|e| e.to_string())?;
+            let sink = device.map(std::ffi::CString::new).transpose().map_err(|e| e.to_string())?;
             let mut error = 0;
             let stream = new(
-                null(), c"OpenMic".as_ptr(), 1, sink.as_ptr(), c"Phone microphone".as_ptr(),
+                null(), c"OpenMic".as_ptr(), 1, sink.as_ref().map_or(null(), |name| name.as_ptr()), label.as_ptr(),
                 &spec, null(), &attr, &mut error,
             );
             if stream.is_null() {
@@ -181,7 +182,7 @@ pub struct Output {
 impl Output {
     pub fn start(bridge: Arc<Bridge>, on_lost: impl FnOnce(String) + Send + 'static) -> Result<Self, Failure> {
         let devices = Devices::create()?;
-        let playback = Playback::open()?;
+        let playback = Playback::open(Some(SINK), c"Phone microphone")?;
         let mut renderer = Renderer::new()?;
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = stopping.clone();
@@ -210,5 +211,48 @@ impl Drop for Output {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+/// Plays the microphone on this computer's speakers, to test it.
+pub struct Monitor {
+    bridge: Arc<Bridge>,
+    stopping: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Monitor {
+    pub fn start(bridge: Arc<Bridge>, on_lost: impl FnOnce(String) + Send + 'static) -> Result<Self, String> {
+        // It would go back into the microphone, round and round.
+        if pactl(&["get-default-sink"])? == SINK {
+            return Err(format!("{SINK} is the default output"));
+        }
+        let playback = Playback::open(None, c"Microphone test")?;
+        bridge.set_echo(true);
+        let stopping = Arc::new(AtomicBool::new(false));
+        let (stop, source) = (stopping.clone(), bridge.clone());
+        let thread = std::thread::Builder::new()
+            .name("openmic-test".into())
+            .spawn(move || {
+                let mut pcm = [0i16; (SAMPLE_RATE * CHUNK_MS / 1000) as usize];
+                while !stop.load(Relaxed) {
+                    source.hear(&mut pcm);
+                    if let Err(error) = playback.write(&pcm) {
+                        return on_lost(error);
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Self { bridge, stopping, thread: Some(thread) })
+    }
+}
+
+impl Drop for Monitor {
+    fn drop(&mut self) {
+        self.stopping.store(true, Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+        self.bridge.set_echo(false);
     }
 }

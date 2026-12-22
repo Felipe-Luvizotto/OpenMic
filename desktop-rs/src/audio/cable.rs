@@ -79,9 +79,113 @@ impl Output {
     }
 }
 
+/// Plays the microphone on this computer's speakers, to test it.
+pub struct Monitor {
+    bridge: Arc<Bridge>,
+    _stream: cpal::Stream,
+}
+
+impl Monitor {
+    pub fn start(bridge: Arc<Bridge>, on_lost: impl FnOnce(String) + Send + 'static) -> Result<Self, String> {
+        let text = |error: cpal::Error| error.to_string();
+        let speakers = cpal::default_host().default_output_device().ok_or("no speakers")?;
+        let name = speakers.description().map_err(text)?.name().to_owned();
+        // It would go back into the microphone, round and round.
+        if choose(std::slice::from_ref(&name)).is_some() {
+            return Err(format!("{name} is the default output"));
+        }
+        // In the speakers' own rate: changing it would disturb other apps.
+        let usual = speakers.default_output_config().map_err(text)?;
+        let config =
+            StreamConfig { channels: 2, sample_rate: usual.sample_rate(), buffer_size: BufferSize::Default };
+        let mut stretch = Stretch::new(usual.sample_rate());
+        let source = bridge.clone();
+        let mut on_lost = Some(on_lost);
+        let stream = speakers
+            .build_output_stream(
+                config,
+                move |out: &mut [i16], _| {
+                    for pair in out.as_chunks_mut::<2>().0 {
+                        *pair = [stretch.next(|more| source.hear(more)); 2];
+                    }
+                },
+                move |error| match error.kind() {
+                    ErrorKind::DeviceChanged | ErrorKind::Xrun | ErrorKind::RealtimeDenied => {}
+                    _ => {
+                        if let Some(on_lost) = on_lost.take() {
+                            on_lost(error.to_string());
+                        }
+                    }
+                },
+                None,
+            )
+            .map_err(text)?;
+        bridge.set_echo(true);
+        stream.play().map_err(text)?;
+        Ok(Self { bridge, _stream: stream })
+    }
+}
+
+impl Drop for Monitor {
+    fn drop(&mut self) {
+        self.bridge.set_echo(false);
+    }
+}
+
+/// Turns the app's sample rate into another, in straight lines between
+/// samples, which is plenty to check a voice.
+struct Stretch {
+    step: f32,
+    at: f32,
+    last: f32,
+    piece: [i16; 240],
+    next: usize,
+}
+
+impl Stretch {
+    fn new(rate: u32) -> Self {
+        Self { step: SAMPLE_RATE as f32 / rate as f32, at: 0.0, last: 0.0, piece: [0; 240], next: 240 }
+    }
+
+    fn next(&mut self, refill: impl Fn(&mut [i16])) -> i16 {
+        if self.next == self.piece.len() {
+            refill(&mut self.piece);
+            self.next = 0;
+        }
+        let ahead = f32::from(self.piece[self.next]);
+        let value = self.last + (ahead - self.last) * self.at;
+        self.at += self.step;
+        while self.at >= 1.0 {
+            self.at -= 1.0;
+            self.last = f32::from(self.piece[self.next]);
+            self.next += 1;
+            if self.next == self.piece.len() {
+                refill(&mut self.piece);
+                self.next = 0;
+            }
+        }
+        value as i16
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stretching_keeps_the_shape() {
+        let from = std::cell::Cell::new(0i16);
+        let ramp = |piece: &mut [i16]| {
+            piece.iter_mut().for_each(|sample| {
+                *sample = from.get();
+                from.set(from.get() + 1);
+            });
+        };
+        let mut stretch = Stretch::new(44_100);
+        let out: Vec<i16> = (0..4410).map(|_| stretch.next(ramp)).collect();
+        assert!(out.windows(2).all(|pair| (0..=2).contains(&(pair[1] - pair[0]))));
+        assert!((i32::from(out[4409]) - 4800).abs() < 5, "{}", out[4409]);
+    }
 
     #[test]
     fn the_preferred_cable_wins() {

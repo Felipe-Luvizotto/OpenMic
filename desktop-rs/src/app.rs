@@ -3,7 +3,7 @@
 //! The window exists only while it is open: closed to the tray, the app is
 //! just the sound and the icon, which keeps it light.
 
-use openmic::audio::{self, Failure, Output};
+use openmic::audio::{self, Failure, Monitor, Output};
 use openmic::bridge::{Bridge, Stats};
 use openmic::discovery::Advertiser;
 use openmic::server::{Event, Server};
@@ -74,6 +74,8 @@ pub struct App {
     bridge: Arc<Bridge>,
     pairings: Arc<Mutex<Pairings>>,
     running: Option<Running>,
+    /// Set while the person listens to themselves.
+    test: Option<Monitor>,
     state: State,
     error: String,
     cable_missing: bool,
@@ -118,6 +120,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
     // Outside the cell: ending the server waits for its last events.
     if let Some(mut app) = APP.take() {
         app.settings.save();
+        app.test = None;
         app.running = None;
         app.window = None;
         app.tray = None;
@@ -141,6 +144,7 @@ impl App {
             bridge,
             pairings: Arc::new(Mutex::new(Pairings::open(config_dir().join("phones.json")))),
             running: None,
+            test: None,
             state: State::Off,
             error: String::new(),
             cable_missing: false,
@@ -207,6 +211,7 @@ impl App {
                 app.show_phones();
             })
         });
+        window.on_toggle_test(|| with(App::toggle_test));
         window.on_get_cable(|| system::open_link(audio::CABLE_URL));
         window.on_update(|| with(App::update));
         window.on_resized(|| with(App::paint_backdrop));
@@ -231,6 +236,7 @@ impl App {
             return;
         }
         self.settings.save();
+        self.test = None; // out of sight, it would be a mystery
         if let Some(window) = self.window.take() {
             let _ = window.hide(); // it stays alive for as long as it is shown
         }
@@ -317,6 +323,7 @@ impl App {
     }
 
     fn turn_off(&mut self) {
+        self.test = None;
         if let Some(Running { server, output, _advertiser }) = self.running.take() {
             drop(server); // first, so the phone hears about it
             drop(output);
@@ -339,6 +346,27 @@ impl App {
             let what = self.say("The system audio stopped", "O áudio do sistema parou");
             self.fail(format!("{what}: {error}"));
         }
+    }
+
+    /// Plays the person's own voice back, as others would hear it.
+    fn toggle_test(&mut self) {
+        self.error.clear();
+        if self.test.take().is_none() {
+            match Monitor::start(self.bridge.clone(), |error| later(move |app| app.test_failed(&error))) {
+                Ok(test) => self.test = Some(test),
+                Err(error) => return self.test_failed(&error),
+            }
+        }
+        self.show_state();
+    }
+
+    fn test_failed(&mut self, error: &str) {
+        self.test = None;
+        self.error = self.say(
+            &format!("Could not play on this computer: {error}"),
+            &format!("Não foi possível tocar neste computador: {error}"),
+        );
+        self.show_state();
     }
 
     fn advertise(&mut self) {
@@ -372,6 +400,7 @@ impl App {
             Event::Disconnected { address } => {
                 let what = self.say("Disconnected", "Desconectado");
                 self.note(format!("{what}: {}", address.ip()));
+                self.test = None;
                 self.clear_meter();
                 self.set_state(State::Waiting);
             }
@@ -555,6 +584,7 @@ impl App {
             _ => SharedString::new(),
         });
         window.set_error(text(self.error.clone()));
+        window.set_testing(self.test.is_some());
         window.set_need_cable(self.cable_missing);
         window.set_can_update(updater::is_managed());
         window.set_update_enabled(self.update != Update::Checking);
