@@ -23,6 +23,9 @@ header = struct.pack("<3H4B2H2I", 0, 1, 1, png[19], png[23], 0, 0, 1, 32, len(pn
 (Path(sys.argv[1]) / "openmic.ico").write_bytes(header + png)
 PY
 fi
+# Nobody builds the library for Intel Macs: they get the smaller model inside
+# the program.
+if [ "$name" != openmic-macos-x86_64 ]; then
 python3 -m pip download --quiet --no-deps --only-binary :all: --dest "$folder/wheel" pyrnnoise==0.4.6
 python3 - "$folder" <<'PY'
 import sys, zipfile
@@ -34,6 +37,7 @@ library = next(n for n in wheel.namelist() if Path(n).name in ("librnnoise.so", 
 (folder / Path(library).name).write_bytes(wheel.read(library))
 PY
 rm -r "$folder/wheel"
+fi
 mkdir -p "$out"
 tar -czf "$out/$name.tar.gz" -C "$folder" .
 ls -l "$out/$name.tar.gz"
