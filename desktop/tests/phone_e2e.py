@@ -245,7 +245,9 @@ def main() -> None:
         window.grab().save(str(OUT / f"{shots}-{name}-desktop.png"))
 
     beeper = Beeper(home)
-    beeper.start()
+    late = os.environ.get("BEEP_START") == "late"
+    if not late:
+        beeper.start()
     try:
         log("Opening the app and pairing")
         adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
@@ -262,6 +264,9 @@ def main() -> None:
         screenshot("pairing")
         phone.tap("^Confirm$")
         phone.wait_text("On air")
+        if late:
+            beeper.start()
+            pump(3)
         log(f"  desktop says: {window._status_label.text()}")
         log(f"  {beeper.sent} packets injected, level {window._bridge.level:.3f}, "
             f"{window._bridge.stats()}")
@@ -307,6 +312,13 @@ def main() -> None:
         log("Everything works")
     except Exception:
         screenshot("failure")
+        log(f"  {beeper.sent} packets injected, level {window._bridge.level:.3f}")
+        recording = adb("shell", "dumpsys", "audio")
+        start = recording.find("RecordActivityMonitor")
+        print("DIAG", recording[start : start + 2500])
+        for line in adb("logcat", "-d").splitlines():
+            if re.search(r"AudioRecord|audio_hw|AudioFlinger|ranchu|openmic|flutter", line):
+                print("LOGCAT", line[:300])
         raise
     finally:
         (OUT / "logcat.txt").write_text(adb("logcat", "-d", "-t", "3000"))
