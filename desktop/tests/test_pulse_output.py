@@ -4,6 +4,7 @@ Skipped where no audio server is running.
 """
 
 import math
+import select
 import shutil
 import subprocess
 import time
@@ -49,10 +50,18 @@ class TestPulseOutput(unittest.TestCase):
              f"--rate={_RATE}", "--channels=1", "--latency-msec=20"],
             stdout=subprocess.PIPE,
         )
-        time.sleep(1.5)
-        recorder.terminate()
-        heard = np.frombuffer(recorder.communicate()[0][: _RATE * 2 // 2 * 2], dtype=np.int16)
-        self.assertGreater(int(np.abs(heard.astype(np.int32)).max()), 8000)
+        self.addCleanup(recorder.stdout.close)
+        self.addCleanup(recorder.wait)
+        self.addCleanup(recorder.kill)
+        # PulseAudio (unlike PipeWire) leaves a brand-new null sink silent
+        # for its first two seconds, so wait for sound, not for a set time.
+        deadline = time.monotonic() + 10
+        peak = 0
+        while peak <= 8000 and time.monotonic() < deadline:
+            if select.select([recorder.stdout], [], [], 0.5)[0]:
+                heard = np.frombuffer(recorder.stdout.read(960), dtype=np.int16)
+                peak = int(np.abs(heard.astype(np.int32)).max(initial=0))
+        self.assertGreater(peak, 8000)
 
     def test_stop_ends_playback(self):
         output = PulseOutput(_SINK, _RATE, lambda needed: b"\x00" * needed)
