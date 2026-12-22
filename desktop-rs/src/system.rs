@@ -44,6 +44,32 @@ pub fn integrate() -> std::io::Result<()> {
     install_launcher()
 }
 
+/// Fails with the name of a library the window needs and this system lacks.
+/// They are only opened once the window is, too late to say so nicely.
+pub fn check() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty());
+        let needed: &[&str] = if wayland {
+            &["libxkbcommon.so.0", "libwayland-client.so.0"]
+        } else {
+            &[
+                "libxkbcommon.so.0",
+                "libxkbcommon-x11.so.0",
+                "libX11.so.6",
+                "libX11-xcb.so.1",
+                "libXcursor.so.1",
+                "libXi.so.6",
+            ]
+        };
+        for name in ["libpulse-simple.so.0"].iter().chain(needed) {
+            // Safety: well-known system libraries, which the app itself opens.
+            unsafe { libloading::Library::new(name) }.map_err(|_| format!("missing {name}"))?;
+        }
+    }
+    Ok(())
+}
+
 fn internet_address() -> Option<Ipv4Addr> {
     let probe = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     probe.connect("8.8.8.8:80").ok()?; // UDP: nothing is sent

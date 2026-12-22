@@ -44,6 +44,7 @@ fn command(name: &str) -> Result<(), String> {
             println!("{}", if updater::update()? { "Updated." } else { "OpenMic is already up to date." });
             Ok(())
         }
+        "check" => system::check(),
         "integrate" => system::integrate().map_err(|error| error.to_string()),
         "uninstall" => updater::uninstall(),
         _ => Err("usage: openmic [update | uninstall]".into()),

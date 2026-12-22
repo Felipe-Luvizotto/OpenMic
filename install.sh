@@ -28,15 +28,27 @@ checksum() {
     if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
 
-# Prints the command that installs `pactl`, which comes with the sound
-# library the app uses.
+# Prints the command that installs what a bare Linux may lack: `pactl` with the
+# sound library it comes with, and what windows need.
 install_command() {
-    if command -v apt-get >/dev/null; then echo "sudo apt-get install pulseaudio-utils"
-    elif command -v dnf >/dev/null; then echo "sudo dnf install pulseaudio-utils"
-    elif command -v pacman >/dev/null; then echo "sudo pacman -S --needed libpulse"
-    elif command -v zypper >/dev/null; then echo "sudo zypper install pulseaudio-utils"
-    else echo "(install pactl with your package manager)"
+    if command -v apt-get >/dev/null; then
+        echo "sudo apt-get install pulseaudio-utils libfontconfig1 libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0"
+    elif command -v dnf >/dev/null; then
+        echo "sudo dnf install pulseaudio-utils fontconfig libX11-xcb libXcursor libXi libxkbcommon-x11"
+    elif command -v pacman >/dev/null; then
+        echo "sudo pacman -S --needed libpulse fontconfig libx11 libxcursor libxi libxkbcommon-x11"
+    elif command -v zypper >/dev/null; then
+        echo "sudo zypper install pulseaudio-utils libfontconfig1 libX11-xcb1 libXcursor1 libXi6 libxkbcommon-x11-0"
+    else
+        echo "(with your package manager: pactl, fontconfig, libX11, libXcursor, libXi, libxkbcommon-x11)"
     fi
+}
+
+ask_for_packages() {
+    echo "OpenMic needs a few system packages first. Run this, then try again:" >&2
+    echo >&2
+    echo "    $(install_command)" >&2
+    exit 1
 }
 
 mac_bundle() {
@@ -77,12 +89,7 @@ main() {
         *) machine="$(uname -m)" ;;
     esac
     command -v curl >/dev/null || fail "curl is required"
-    if [ "$system" = linux ] && ! command -v pactl >/dev/null; then
-        echo "OpenMic needs a system package first. Run this, then try again:" >&2
-        echo >&2
-        echo "    $(install_command)" >&2
-        exit 1
-    fi
+    [ "$system" = macos ] || command -v pactl >/dev/null || ask_for_packages
     [ ! -e "$APP_DIR" ] || [ -e "$APP_DIR/$MARK" ] ||
         fail "$APP_DIR already exists and was not created by this installer"
 
@@ -100,6 +107,8 @@ main() {
     mkdir "$staging/app"
     tar -xzf "$staging/$archive" -C "$staging/app"
     touch "$staging/app/$MARK"
+    # Before touching what is installed: a version that can't open is no use.
+    "$staging/app/openmic" check || ask_for_packages
 
     [ ! -e "$APP_DIR" ] || mv "$APP_DIR" "$staging/previous"
     mv "$staging/app" "$APP_DIR"
