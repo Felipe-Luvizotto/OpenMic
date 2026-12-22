@@ -142,8 +142,12 @@ class Phone:
         self.wait_text("Microphone volume")
         slider = next(n for n in self._nodes() if n.get("class") == "android.widget.SeekBar")
         left, top, right, bottom = map(int, re.findall(r"\d+", slider.get("bounds")))
-        x = right - 10 if to_end else left + 10
-        adb("shell", "input", "tap", str(x), str((top + bottom) // 2))
+        # The node is only as big as the handle, so drag it. The slider stops
+        # at its end, a little before the edge of the screen.
+        width = int(re.findall(r"(\d+)x\d+", adb("shell", "wm", "size"))[-1])
+        y = str((top + bottom) // 2)
+        end = str(width - 40 if to_end else 40)
+        adb("shell", "input", "swipe", str((left + right) // 2), y, end, y, "600")
         pump(2)
 
     def submit(self, index: int, value: str) -> None:
