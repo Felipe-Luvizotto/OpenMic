@@ -62,7 +62,8 @@ class Beeper(threading.Thread):
         ]) == 0
         sys.path.insert(0, str(folder))
         t = np.arange(RATE * 6 // 10) / RATE
-        beep = 16000 * np.sin(2 * np.pi * BEEP_HZ * t) * (t < 0.3)
+        # As loud as a voice: twice that must still fit below the maximum.
+        beep = 5000 * np.sin(2 * np.pi * BEEP_HZ * t) * (t < 0.3)
         self._pcm = beep.astype(np.int16).tobytes()
         self.sent = 0
 
