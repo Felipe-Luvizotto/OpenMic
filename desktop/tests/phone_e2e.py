@@ -1,0 +1,246 @@
+"""The real mobile app, on an emulated phone, talking to the real desktop app.
+
+Beeps are played into the phone's microphone; every check listens for them on
+the virtual microphone other apps would use. Needs a booted emulator that
+records from PulseAudio, and the APK installed — see phone-test.yml.
+
+    python tests/phone_e2e.py OUTPUT_DIR
+"""
+
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import wave
+import xml.etree.ElementTree as ElementTree
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from PySide6.QtWidgets import QApplication
+
+RATE = 48000
+BEEP_HZ = 440
+PACKAGE = "dev.openmic.openmic_mobile"
+OUT = Path(sys.argv[1])
+SOAK_MINUTES = float(os.environ.get("SOAK_MINUTES", "1"))
+STARTED = time.monotonic()
+
+
+def log(message: str) -> None:
+    print(f"[{time.monotonic() - STARTED:6.1f}s] {message}", flush=True)
+
+
+def adb(*args: str, binary: bool = False):
+    result = subprocess.run(["adb", *args], capture_output=True, timeout=60)
+    return result.stdout if binary else result.stdout.decode(errors="replace")
+
+
+def pactl(*args: str) -> str:
+    return subprocess.run(["pactl", *args], capture_output=True, text=True, check=True).stdout
+
+
+def start_beeping(folder: Path) -> subprocess.Popen:
+    """Beeps rather than a steady tone, which noise suppression removes."""
+    t = np.arange(RATE * 60) / RATE
+    beeps = 16000 * np.sin(2 * np.pi * BEEP_HZ * t) * (t % 0.6 < 0.3)
+    path = folder / "beeps.wav"
+    with wave.open(str(path), "wb") as file:
+        file.setparams((1, 2, RATE, 0, "NONE", ""))
+        file.writeframes(beeps.astype(np.int16).tobytes())
+    return subprocess.Popen(
+        ["sh", "-c", 'while paplay --device=PhoneMic "$0"; do :; done', str(path)]
+    )
+
+
+class Phone:
+    def _nodes(self):
+        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+        try:
+            tree = ElementTree.fromstring(adb("shell", "cat", "/sdcard/ui.xml"))
+        except ElementTree.ParseError:
+            return []
+        return list(tree.iter("node"))
+
+    @staticmethod
+    def _tap(node) -> None:
+        left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+        adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+    def texts(self) -> list[str]:
+        return [n.get("text") or n.get("content-desc") or "" for n in self._nodes()]
+
+    def wait_text(self, pattern: str, timeout: float = 60):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            for node in self._nodes():
+                text = f"{node.get('text')}\n{node.get('content-desc')}"
+                if re.search(pattern, text, re.MULTILINE):
+                    return node
+            pump(1)
+        raise AssertionError(f"the phone never showed {pattern!r}; it shows {self.texts()}")
+
+    def tap(self, pattern: str) -> None:
+        self._tap(self.wait_text(pattern))
+        pump(1)
+
+    def type_into(self, index: int, value: str) -> None:
+        fields = [n for n in self._nodes() if n.get("class") == "android.widget.EditText"]
+        self._tap(fields[index])
+        pump(1)
+        adb("shell", "input", "text", value)
+        adb("shell", "input", "keyevent", "111")  # close the keyboard
+        pump(1)
+
+
+def pump(seconds: float) -> None:
+    """Let the desktop window work while waiting."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
+
+
+def beeps_in(pcm: bytes) -> int:
+    """Number of 50 ms slices of ``pcm`` that are clearly the beep."""
+    size = RATE // 20
+    samples = np.frombuffer(pcm[: len(pcm) // 2 * 2], np.int16).astype(float)
+    found = 0
+    for start in range(0, len(samples) - size + 1, size):
+        piece = samples[start : start + size]
+        if np.abs(piece).max() > 300:
+            peak = np.argmax(np.abs(np.fft.rfft(piece))) * RATE / size
+            found += abs(peak - BEEP_HZ) <= 20
+    return found
+
+
+def record(seconds: float) -> bytes:
+    """What an app using the virtual microphone hears."""
+    with tempfile.TemporaryFile() as file:
+        recorder = subprocess.Popen(
+            ["parec", "--device=OpenMic_Microphone", f"--rate={RATE}", "--channels=1",
+             "--format=s16le", "--latency-msec=20"],
+            stdout=file, stderr=subprocess.DEVNULL,
+        )
+        pump(seconds)
+        recorder.terminate()
+        recorder.wait()
+        file.seek(0)
+        return file.read()
+
+
+def wait_for_beeps(timeout: float) -> None:
+    started = time.monotonic()
+    while time.monotonic() - started < timeout:
+        if beeps_in(record(2)) >= 5:
+            log(f"  heard after {time.monotonic() - started:.0f} s")
+            return
+    raise AssertionError(f"no beeps on the virtual microphone in {timeout:.0f} s")
+
+
+def stay_audible(seconds: float) -> None:
+    """Every 5 s stretch must contain beeps."""
+    deadline = time.monotonic() + seconds
+    fewest = 10**9
+    while time.monotonic() < deadline:
+        count = beeps_in(record(5))
+        fewest = min(fewest, count)
+        assert count >= 10, f"the microphone went quiet ({count} slices of beep in 5 s)"
+    log(f"  never quiet (worst 5 s: {fewest} of about 50 slices)")
+
+
+def main() -> None:
+    home = Path(tempfile.mkdtemp())
+    os.environ["HOME"] = str(home)  # keep away from real settings and pairings
+    import main as desktop
+
+    app = QApplication([])
+    app.setStyle("Fusion")
+    window = desktop.MainWindow()
+    window.show()
+    phone = Phone()
+    shots = 0
+
+    def screenshot(name: str) -> None:
+        nonlocal shots
+        shots += 1
+        (OUT / f"{shots}-{name}-phone.png").write_bytes(
+            adb("exec-out", "screencap", "-p", binary=True)
+        )
+        pump(0.2)
+        window.grab().save(str(OUT / f"{shots}-{name}-desktop.png"))
+
+    beeper = start_beeping(home)
+    try:
+        log("Opening the app and pairing")
+        adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+        phone.wait_text("Microphone off", 120)
+        screenshot("start")
+        window._mic_button.click()
+        assert window._error == "", window._error
+        phone.tap("Type the address instead")
+        phone.type_into(0, "10.0.2.2")  # the host, seen from the emulator
+        phone.tap("^Connect$")
+        phone.wait_text("Confirm the PIN")
+        pump(1)
+        assert any(window._pin in text for text in phone.texts()), "the PINs differ"
+        screenshot("pairing")
+        phone.tap("^Confirm$")
+        phone.wait_text("On air")
+        log(f"  desktop says: {window._status_label.text()}")
+        log("  recording: " + pactl("list", "source-outputs", "short").strip())
+        wait_for_beeps(30)
+        screenshot("on-air")
+
+        log("Screen off")
+        adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+        stay_audible(45)
+
+        log("Computer's microphone turned off for 20 s and on again, screen still off")
+        window._mic_button.click()
+        pump(20)
+        window._mic_button.click()
+        wait_for_beeps(40)
+
+        log("No network for 75 s, longer than the desktop remembers the phone")
+        for radio in ("wifi", "data"):
+            adb("shell", "svc", radio, "disable")
+        pump(75)
+        for radio in ("wifi", "data"):
+            adb("shell", "svc", radio, "enable")
+        wait_for_beeps(90)
+
+        log("An alarm rings on the phone")
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        adb("shell", "wm", "dismiss-keyguard")
+        print(adb("shell", "am", "start", "-a", "android.intent.action.SET_TIMER",
+                  "--ei", "android.intent.extra.alarm.LENGTH", "3",
+                  "--ez", "android.intent.extra.alarm.SKIP_UI", "true"))
+        pump(5)
+        focus = adb("shell", "dumpsys", "audio")
+        log("  audio focus: " + " | ".join(re.findall(r"pack: (\S+)", focus)[:4]))
+        screenshot("alarm")
+        stay_audible(20)
+        adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+
+        log(f"Left alone for {SOAK_MINUTES:g} min")
+        stay_audible(SOAK_MINUTES * 60)
+        stats = window._bridge.stats()
+        log(f"  {stats}")
+        screenshot("end")
+        log("Everything works")
+    except Exception:
+        screenshot("failure")
+        raise
+    finally:
+        beeper.terminate()
+        (OUT / "logcat.txt").write_text(adb("logcat", "-d", "-t", "3000"))
+        window._shut_down()
+
+
+if __name__ == "__main__":
+    main()
