@@ -39,7 +39,7 @@ CHANNELS = 1
 SAMPLE_WIDTH = 2  # 16-bit PCM
 
 # Opus encoding settings
-OPUS_BITRATE = 24000          # 24 kbps - voice quality, ~10x smaller than PCM
+OPUS_BITRATE = 48000          # what the phone starts with
 OPUS_FRAME_SIZE_MS = 20       # 20ms frames
 OPUS_FRAME_SAMPLES = SAMPLE_RATE * OPUS_FRAME_SIZE_MS // 1000  # 960 samples per frame
 

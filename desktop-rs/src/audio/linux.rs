@@ -23,7 +23,7 @@ const CHUNK_MS: u32 = 10;
 /// Mono on purpose: with stereo, some apps hear a silent second channel.
 const MONO: [&str; 2] = ["channels=1", "channel_map=mono"];
 
-fn pactl(args: &[&str]) -> Result<String, String> {
+pub(super) fn pactl(args: &[&str]) -> Result<String, String> {
     let output = Command::new("pactl")
         .args(args)
         .env("LC_ALL", "C")

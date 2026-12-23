@@ -266,6 +266,7 @@ export component AppWindow inherits Window {
     in property <string> version;
     in property <string> update-label;
     in property <bool> update-enabled: true;
+    in property <bool> update-ready;
     in property <bool> can-update;
     in property <[Phone]> phones;
     in-out property <bool> details;
@@ -308,6 +309,13 @@ export component AppWindow inherits Window {
             y: (scroll.content-height - self.preferred-height) / 2;
             height: self.preferred-height;
             spacing: 12px;
+
+            if root.update-ready: PushButton {
+                background: Theme.accent;
+                border-radius: 12px;
+                text: Lang.pt ? "Versão nova pronta. Reiniciar o OpenMic" : "New version ready. Restart OpenMic";
+                clicked => { root.update(); }
+            }
 
             Card {
                 HorizontalLayout {

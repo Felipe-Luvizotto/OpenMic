@@ -30,6 +30,7 @@ class ConnectionBody extends StatelessWidget {
     required this.onMicVolume,
     required this.onMicVolumeEnd,
     required this.onBitrateChanged,
+    this.updateLabel,
     this.onUpdate,
   });
 
@@ -50,7 +51,10 @@ class ConnectionBody extends StatelessWidget {
   final ValueChanged<int> onMicVolumeEnd;
   final ValueChanged<int> onBitrateChanged;
 
-  /// Set when a newer version is available to download.
+  /// Set when there is a newer version.
+  final String? updateLabel;
+
+  /// Null while it is being downloaded or installed.
   final VoidCallback? onUpdate;
 
   bool get _canConnect =>
@@ -90,6 +94,14 @@ class ConnectionBody extends StatelessWidget {
               _micVolume(),
             ],
             if (_canConnect) ...<Widget>[
+              if (updateLabel != null) ...<Widget>[
+                const SizedBox(height: 20),
+                FilledButton.tonalIcon(
+                  onPressed: onUpdate,
+                  icon: const Icon(Icons.system_update),
+                  label: Text(updateLabel!),
+                ),
+              ],
               const SizedBox(height: 28),
               ..._computers(context),
               const SizedBox(height: 8),
@@ -98,14 +110,6 @@ class ConnectionBody extends StatelessWidget {
               _micVolume(),
               const SizedBox(height: 12),
               QualitySelector(bitrate: bitrate, onChanged: onBitrateChanged),
-              if (onUpdate != null) ...<Widget>[
-                const SizedBox(height: 20),
-                OutlinedButton.icon(
-                  onPressed: onUpdate,
-                  icon: const Icon(Icons.download),
-                  label: Text(Strings.tr('update_available')),
-                ),
-              ],
             ],
           ],
         ),

@@ -22,12 +22,12 @@ Every packet starts with a 1-byte type tag.
 
 ## Opus audio encoding
 
-Raw PCM16 at 48 kHz mono is ~96 kB/s; Opus brings that down to ~3 kB/s at the default
+Raw PCM16 at 48 kHz mono is ~96 kB/s; Opus brings that down to ~6 kB/s at the default
 setting with no audible loss for voice.
 
 - **Sample rate**: 48 kHz
 - **Channels**: 1 (mono)
-- **Bitrate**: selectable on the phone — 16, 24 (default) or 48 kbps
+- **Bitrate**: selectable on the phone — 16, 24 or 48 (default) kbps
 - **Frame size**: 20 ms (960 samples per frame)
 - **Application**: VoIP (optimized for voice)
 

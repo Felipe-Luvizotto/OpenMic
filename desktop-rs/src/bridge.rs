@@ -205,7 +205,7 @@ impl Renderer {
         let gain = bridge.gain_percent.load(Relaxed) as f32 / 100.0;
         let mut peak = 0;
         for sample in out.iter_mut() {
-            *sample = (f32::from(self.ready.pop_front().unwrap_or(0)) * gain) as i16;
+            *sample = louder(self.ready.pop_front().unwrap_or(0), gain);
             peak = peak.max(sample.unsigned_abs());
         }
         bridge.feed_echo(out);
@@ -245,6 +245,18 @@ impl Renderer {
             }
         }
     }
+}
+
+/// Rounds off what would go past the maximum: cutting it there crackles. The
+/// phone does the same with its own volume.
+fn louder(sample: i16, gain: f32) -> i16 {
+    const KNEE: f32 = 0.8;
+    let value = f32::from(sample) / 32768.0 * gain;
+    let over = (value.abs() - KNEE) / (1.0 - KNEE);
+    if gain <= 1.0 || over <= 0.0 {
+        return (value * 32768.0) as i16;
+    }
+    ((KNEE + (1.0 - KNEE) * over.tanh()).copysign(value) * 32767.0) as i16
 }
 
 /// Two consecutive frames in the time of one. Starts like the first and ends
@@ -306,7 +318,14 @@ mod tests {
         bridge.push(1, pcm(-20000));
         let mut out = [0i16; 480];
         renderer.render(&bridge, &mut out);
-        assert!(out.iter().all(|&s| s == i16::MIN));
+        assert!(out.iter().all(|&s| s < -32_000));
+    }
+
+    #[test]
+    fn loud_sounds_are_rounded_not_cut() {
+        assert_eq!([(1000, 2.0), (-1000, 2.0), (i16::MIN, 1.0), (i16::MAX, 1.0)].map(|(s, g)| louder(s, g)), [2000, -2000, i16::MIN, i16::MAX]);
+        let rising: Vec<i16> = (0..=20_000).step_by(1000).map(|sample| louder(sample, 2.0)).collect();
+        assert!(rising.windows(2).all(|pair| pair[0] < pair[1]), "still a wave at the top: {rising:?}");
     }
 
     #[test]

@@ -15,6 +15,8 @@ void main() {
     String? error,
     bool muted = false,
     Iterable<BonsoirService> devices = const <BonsoirService>[],
+    String? updateLabel,
+    bool updating = false,
   }) async {
     final List<String> events = <String>[];
     await tester.pumpWidget(MaterialApp(
@@ -36,6 +38,8 @@ void main() {
           onMicVolume: (int value) => events.add('volume $value'),
           onMicVolumeEnd: (int value) => events.add('save $value'),
           onBitrateChanged: (int value) => events.add('$value'),
+          updateLabel: updateLabel,
+          onUpdate: updating ? null : () => events.add('update'),
         ),
       ),
     ));
@@ -97,6 +101,19 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.go);
     }
     expect(events, <String>['manual', 'manual']);
+  });
+
+  testWidgets('an update is offered between calls, and only started once', (WidgetTester tester) async {
+    List<String> events = await show(tester, ConnectionStatus.disconnected, updateLabel: 'Update');
+    await tester.tap(find.text('Update'));
+    expect(events, <String>['update']);
+
+    events = await show(tester, ConnectionStatus.disconnected, updateLabel: '40%', updating: true);
+    await tester.tap(find.text('40%'));
+    expect(events, isEmpty);
+
+    await show(tester, ConnectionStatus.streaming, updateLabel: 'Update');
+    expect(find.text('Update'), findsNothing);
   });
 
   testWidgets('an error says why and still offers to connect', (WidgetTester tester) async {

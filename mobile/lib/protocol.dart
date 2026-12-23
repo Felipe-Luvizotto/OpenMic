@@ -23,7 +23,7 @@ class Protocol {
   static const int channels = 1;
 
   // Opus settings (must match desktop)
-  static const int opusBitrate = 24000;
+  static const int opusBitrate = 48000;
   static const int opusFrameSizeMs = 20;
   static const int opusFrameSamples = 960;  // 48000 * 20 / 1000
 

@@ -3,7 +3,7 @@
 #![cfg(not(target_os = "linux"))]
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use openmic::audio::Output;
+use openmic::audio::{listeners, Output};
 use openmic::bridge::{Bridge, Frame};
 use std::f32::consts::TAU;
 use std::sync::atomic::Ordering::Relaxed;
@@ -76,7 +76,9 @@ fn a_tone_reaches_the_microphone() {
         let piece = rate as usize / 2;
         if recorded.len() >= piece {
             if purity(&recorded[recorded.len() - piece..], rate) > 0.9 {
-                return;
+                let found = listeners(output.microphone).expect("this system can tell who is listening");
+                assert!(found.iter().any(|listener| listener.ours), "this test is listening: {found:?}");
+                return eprintln!("{found:?}");
             }
             recorded.clear();
         }
