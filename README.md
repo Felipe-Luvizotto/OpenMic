@@ -160,7 +160,7 @@ flutter test
 flutter analyze
 ```
 
-The `desktop/` folder holds the previous desktop app, in Python, which moves itself to this one. The protocol between the two apps is documented in [docs/protocol.md](docs/protocol.md). Both test suites run on every push and pull request, the desktop one on Linux, Windows and macOS.
+The protocol between the two apps is documented in [docs/protocol.md](docs/protocol.md). Both test suites, and one with the two apps together on an emulated phone, run on every push and pull request, the desktop one on Linux, Windows and macOS.
 
 ### Made with
 
@@ -331,7 +331,7 @@ flutter test
 flutter analyze
 ```
 
-A pasta `desktop/` tem o app de computador anterior, em Python, que se troca sozinho por este. O protocolo entre os dois apps está documentado em [docs/protocol.md](docs/protocol.md). Os dois conjuntos de testes rodam em todo push e pull request, o do desktop em Linux, Windows e macOS.
+O protocolo entre os dois apps está documentado em [docs/protocol.md](docs/protocol.md). Os dois conjuntos de testes, e mais um com os dois apps juntos em um celular emulado, rodam em todo push e pull request, o do desktop em Linux, Windows e macOS.
 
 ### Feito com
 

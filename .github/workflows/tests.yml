@@ -1,8 +1,6 @@
 name: Tests
 
-# Runs on every PR and on main: the release workflow only proves the apps
-# *build*, which says nothing about the protocol, pairing, jitter buffer or
-# audio-source authorization actually still working.
+# Runs on every PR and on main. The desktop app has its own, desktop.yml.
 on:
   push:
     branches: [main]
@@ -13,120 +11,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  desktop:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: desktop
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: desktop/requirements.txt
-
-      - name: Install system dependencies
-        # PySide6 needs the GL/EGL stack even under QT_QPA_PLATFORM=offscreen,
-        # and opuslib dlopens libopus — both are imported by the modules
-        # under test. PulseAudio backs the real-audio output test.
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgl1 libegl1 libopus0 pulseaudio pulseaudio-utils \
-            libxkbcommon-x11-0 libdbus-1-3
-
-      - name: Install Python dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python packaging/install_requirements.py
-          pip install pytest pytest-cov
-
-      - name: Run tests
-        env:
-          QT_QPA_PLATFORM: offscreen
-          # keyring has no usable backend on a headless runner; SecretStore
-          # falls back to its derived-key path, which is what we want to
-          # exercise here anyway.
-          PYTHON_KEYRING_BACKEND: keyring.backends.fail.Keyring
-        run: |
-          pulseaudio --start --exit-idle-time=-1
-          OPENMIC_REQUIRE_RNNOISE=1 pytest -q --cov=openmic --cov-report=term-missing
-
-  desktop-native:
-    # Runs the tests and sends audio through a real virtual cable.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-15]
-    runs-on: ${{ matrix.os }}
-    env:
-      OPENMIC_TEST_CABLE: "1"
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
-      - name: Install the virtual cable (macOS)
-        if: runner.os == 'macOS'
-        # The audio service only looks for drivers when it starts. Users restart
-        # the computer; here restarting the service does.
-        run: |
-          brew install opus blackhole-2ch
-          sudo killall coreaudiod
-
-      - name: Install the virtual cable (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        # Trusting the publisher first is what lets the driver install without
-        # the confirmation dialog nobody could click here.
-        run: |
-          Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip -OutFile cable.zip
-          Expand-Archive cable.zip cable
-          $publisher = (Get-AuthenticodeSignature (Get-ChildItem cable -Filter *.cat | Select-Object -First 1).FullName).SignerCertificate
-          $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
-          $store.Open('ReadWrite'); $store.Add($publisher); $store.Close()
-          Start-Process cable/VBCABLE_Setup_x64.exe -ArgumentList '-i', '-h' -Wait
-          Start-Service audiosrv
-          # The test records from the cable, which Windows treats as a
-          # microphone: allow it, as a user would under Settings > Privacy.
-          foreach ($root in 'HKLM:', 'HKCU:') {
-            $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
-            foreach ($path in $key, "$key\NonPackaged") {
-              New-Item $path -Force | Out-Null
-              Set-ItemProperty $path -Name Value -Value Allow
-            }
-          }
-
-      - name: Install Python packages
-        shell: bash
-        run: |
-          python -m venv desktop/.venv
-          bin=desktop/.venv/bin; [ -d "$bin" ] || bin=desktop/.venv/Scripts
-          "$bin/python" desktop/packaging/install_requirements.py
-          echo "PYTHON=$PWD/$bin/python" >> "$GITHUB_ENV"
-
-      - name: Run tests
-        shell: bash
-        env:
-          QT_QPA_PLATFORM: offscreen
-          PYTHON_KEYRING_BACKEND: keyring.backends.fail.Keyring
-        run: |
-          cd desktop
-          "$PYTHON" -m pip install --quiet pytest
-          "$PYTHON" -m sounddevice
-          [ "$RUNNER_OS" != Windows ] || export OPENMIC_REQUIRE_RNNOISE=1
-          "$PYTHON" -m pytest -q -rs
-
   installer:
     # desktop.yml runs the installers for real.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - run: shellcheck install.sh desktop/packaging/openmic desktop-rs/packaging/package.sh
+      - run: shellcheck install.sh desktop-rs/packaging/package.sh
 
   mobile:
     runs-on: ubuntu-latest

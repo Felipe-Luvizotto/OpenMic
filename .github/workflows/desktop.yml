@@ -9,7 +9,6 @@ on:
     branches: [main]
     paths: &paths
       - "desktop-rs/**"
-      - "desktop/openmic/switch.py"
       - "install.*"
       - ".github/workflows/desktop.yml"
   pull_request:
@@ -114,11 +113,11 @@ jobs:
             python3 packaging/smoke.py ../app/openmic
           fi
 
-      - name: Switch from the Python app, then uninstall
+      - name: Install, open and uninstall
         run: |
           mkdir ../site && cp ../out/*.tar.gz ../site/
           if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
-          $run python3 packaging/check_switch.py ../site
+          $run python3 packaging/check_install.py ../site
 
       - name: Make the Linux packages and open them
         if: matrix.name == 'openmic-linux-x86_64'

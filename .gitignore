@@ -1,13 +1,7 @@
-desktop/.venv/
 __pycache__/
 *.pyc
-.coverage
-htmlcov/
-
-desktop/build-tools/
 
 # Android release signing — never commit these
 mobile/android/key.properties
 mobile/android/app/*.jks
 mobile/android/app/*.keystore
-desktop/openmic.ico

@@ -2,7 +2,7 @@ import 'dart:io';
 
 /// UI strings in Portuguese and English.
 ///
-/// Mirrors `desktop/openmic/i18n.py`: the two apps ship the same two
+/// The two apps ship the same two
 /// languages and pick one from the system locale, so a Brazilian user and an
 /// English-speaking user both get a native-language UI out of the same build.
 /// Flutter's own `intl`/ARB pipeline would add a codegen step for what is a

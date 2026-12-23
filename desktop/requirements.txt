@@ -1,8 +1,0 @@
-PySide6-Essentials
-numpy
-zeroconf
-cryptography
-keyring
-opuslib
-sounddevice; sys_platform != "linux"
-PyOgg==0.6.14a1; sys_platform == "win32"
