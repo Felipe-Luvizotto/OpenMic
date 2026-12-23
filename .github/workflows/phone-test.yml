@@ -57,11 +57,18 @@ jobs:
 
       - name: Build the phone app
         working-directory: mobile
-        # A release build, like the published one, signed with the debug key.
+        # Release builds, signed like the published ones but with a key made
+        # here: the debug key isn't the same in both, and Android only updates
+        # an app with one signed by the same key.
         # The second, with a higher number, is what the first updates to.
         # Tried again after a pause: the sites it downloads from turn requests
         # away when there are too many.
         run: |
+          password="$(openssl rand -hex 16)"
+          keytool -genkeypair -keystore android/app/test.jks -alias openmic -storepass "$password" \
+            -keyalg RSA -keysize 2048 -validity 30 -dname CN=OpenMicTest
+          printf '%s\n' "storePassword=$password" "keyPassword=$password" keyAlias=openmic \
+            storeFile=test.jks > android/key.properties
           mkdir -p ../updates
           echo 3 > ../updates/version.txt
           build() {
