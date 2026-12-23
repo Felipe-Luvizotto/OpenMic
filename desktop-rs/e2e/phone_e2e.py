@@ -352,7 +352,6 @@ def main() -> None:
         time.sleep(0.2)
         desktop.screenshot(OUT / f"{shots}-{name}-desktop.png")
 
-    serve_updates()
     beeper = Beeper(home)
     try:
         log("Opening the app and pairing")
@@ -437,6 +436,8 @@ def main() -> None:
         screenshot("end")
 
         log("Updating the phone app from inside")
+        # Only now: the app found nothing when it opened, and must look again.
+        serve_updates()
         phone.tap("^Disconnect$")
         update_from_inside(phone, screenshot)
         time.sleep(3)

@@ -79,6 +79,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   // What the update button says; null when there is nothing newer.
   String? _updateLabel;
   bool _updating = false;
+  Timer? _updateTimer;
+  late final AppLifecycleListener _lifecycle;
   bool _updateFailed = false;
   bool _userInitiatedDisconnect = false;
   // Which connect attempt is current. One that was cancelled keeps waiting
@@ -110,11 +112,17 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     _loadMicVolume();
     _initOpusEncoder();
     _checkForUpdate();
+    _updateTimer = Timer.periodic(const Duration(minutes: 30), (_) => _checkForUpdate());
+    _lifecycle = AppLifecycleListener(onResume: _checkForUpdate);
   }
 
+  /// Asked again later, as the network may not be up when the app opens, and
+  /// the app may stay open for days. Never during a call.
   Future<void> _checkForUpdate() async {
+    final bool idle = _status == ConnectionStatus.disconnected || _status == ConnectionStatus.error;
+    if (_updateLabel != null || !idle) return;
     final bool available = await updateAvailable();
-    if (!mounted || !available) return;
+    if (!mounted || !available || _updateLabel != null) return;
     setState(() => _updateLabel = Strings.tr('update_available'));
     final bool interrupted = await takeInterruptedUpdate();
     if (mounted && interrupted && !_updating && _status == ConnectionStatus.disconnected) await _update();
@@ -169,6 +177,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
 
   @override
   void dispose() {
+    _updateTimer?.cancel();
+    _lifecycle.dispose();
     _reconnectTimer?.cancel();
     _disconnect();
     unawaited(_letSleep());
@@ -779,6 +789,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     _lostAt = null;
     await _disconnect();
     await _letSleep();
+    if (mounted) unawaited(_checkForUpdate());
   }
 
   String _deviceName() => Platform.isIOS ? 'iPhone' : 'Android';
