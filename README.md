@@ -58,53 +58,7 @@ openmic uninstall  # remove it
 
 There is no need to update by hand: on every system, OpenMic gets new versions ready by itself, and a button offers to restart when one is. Otherwise it takes over the next time you open the app. "Check for updates", under "Settings and details", looks right away.
 
-### AppImage (works on any distro)
-
-An AppImage is a single file that bundles the app and everything it needs — no installation, no package manager required. Download `OpenMic-x86_64.AppImage` from the [Releases page](../../releases), then:
-
-```bash
-chmod +x OpenMic-x86_64.AppImage
-./OpenMic-x86_64.AppImage
-```
-
-Or just make it executable from your file manager's "Properties" dialog and double-click it.
-
-AppImages need FUSE to run. Most distros have it out of the box, but a few need one extra step first:
-
-| Distro family                             | What to do                                                        |
-|--------------------------------------------|--------------------------------------------------------------------|
-| Ubuntu 22.04+ / Linux Mint 21+ / Pop!\_OS 22.04+ | `sudo apt install libfuse2t64` (or `libfuse2` on older releases) |
-| Debian, older Ubuntu/Mint                  | Usually works out of the box                                       |
-| Fedora / RHEL / CentOS / Nobara            | `sudo dnf install fuse fuse-libs`                                   |
-| Arch / Manjaro / EndeavourOS                | `sudo pacman -S fuse2`                                              |
-| openSUSE                                   | `sudo zypper install fuse`                                          |
-
-If you'd rather not install FUSE at all, run the AppImage in extract-and-run mode instead:
-
-```bash
-./OpenMic-x86_64.AppImage --appimage-extract-and-run
-```
-
 **Audio backend:** OpenMic creates the virtual microphone through PipeWire's PulseAudio compatibility layer (`pactl`). This ships by default on current Ubuntu, Fedora, and Arch — if your distro still uses plain PulseAudio (no PipeWire), the app needs `pactl` on your `PATH`, which PulseAudio also provides, so it should still work.
-
-These packages don't update themselves: get the new file when a version comes out. The installer above does.
-
-### Debian / Ubuntu package
-
-A `.deb` is published on the [Releases page](../../releases) alongside the AppImage. It needs Ubuntu 22.04 or Debian 12 or newer, adds a launcher entry, and pulls in what it needs through your package manager:
-
-```bash
-sudo apt install ./openmic_*_amd64.deb
-```
-
-### Arch Linux
-
-[`desktop-rs/packaging/aur`](desktop-rs/packaging/aur) has a `PKGBUILD`, which builds the app on your computer:
-
-```bash
-cd desktop-rs/packaging/aur
-makepkg -si
-```
 
 ### Running in the background
 
@@ -160,7 +114,7 @@ flutter test
 flutter analyze
 ```
 
-The `desktop/` folder holds the previous desktop app, in Python, which moves itself to this one. The protocol between the two apps is documented in [docs/protocol.md](docs/protocol.md). Both test suites run on every push and pull request, the desktop one on Linux, Windows and macOS.
+The protocol between the two apps is documented in [docs/protocol.md](docs/protocol.md). Both test suites, and one with the two apps together on an emulated phone, run on every push and pull request, the desktop one on Linux, Windows and macOS.
 
 ### Made with
 
@@ -168,7 +122,7 @@ The `desktop/` folder holds the previous desktop app, in Python, which moves its
 
 ### Publishing a change
 
-Merge it to `main`; there is nothing to build or upload. A change under `desktop-rs/` is built, tested and published for every system, and installs get it by themselves; one under `mobile/` is built, signed and published as an APK. Tags (`v1.2.3`) are only needed for a new AppImage and `.deb`.
+Merge it to `main`; there is nothing to build or upload. A change under `desktop-rs/` is built, tested and published for every system, and installs get it by themselves; one under `mobile/` is built, signed and published as an APK.
 
 ---
 
@@ -229,53 +183,7 @@ openmic uninstall  # remover
 
 Não precisa atualizar na mão: em qualquer sistema, o OpenMic deixa a versão nova pronta sozinho e mostra um botão para reiniciar. Se você não clicar, ela entra na próxima vez que abrir o app. O "Buscar atualização", em "Ajustes e detalhes", procura na hora.
 
-### AppImage (funciona em qualquer distro)
-
-Um AppImage é um único arquivo que já vem com o app e tudo que ele precisa — sem instalação, sem depender de gerenciador de pacotes. Baixe o `OpenMic-x86_64.AppImage` na [página de Releases](../../releases) e depois:
-
-```bash
-chmod +x OpenMic-x86_64.AppImage
-./OpenMic-x86_64.AppImage
-```
-
-Ou simplesmente marque como executável pelas propriedades do arquivo no seu gerenciador de arquivos e dê dois cliques.
-
-AppImages precisam do FUSE pra rodar. A maioria das distros já vem com ele, mas algumas precisam de um passo extra antes:
-
-| Família da distro                           | O que fazer                                                        |
-|--------------------------------------------|--------------------------------------------------------------------|
-| Ubuntu 22.04+ / Linux Mint 21+ / Pop!\_OS 22.04+ | `sudo apt install libfuse2t64` (ou `libfuse2` em versões mais antigas) |
-| Debian, Ubuntu/Mint mais antigos           | Geralmente já funciona sem fazer nada                               |
-| Fedora / RHEL / CentOS / Nobara            | `sudo dnf install fuse fuse-libs`                                   |
-| Arch / Manjaro / EndeavourOS                | `sudo pacman -S fuse2`                                              |
-| openSUSE                                   | `sudo zypper install fuse`                                          |
-
-Se preferir não instalar o FUSE, dá pra rodar o AppImage em modo de extração-e-execução:
-
-```bash
-./OpenMic-x86_64.AppImage --appimage-extract-and-run
-```
-
 **Backend de áudio:** o OpenMic cria o microfone virtual através da camada de compatibilidade PulseAudio do PipeWire (`pactl`). Isso já vem por padrão no Ubuntu, Fedora e Arch atuais — se sua distro ainda usa PulseAudio puro (sem PipeWire), o app só precisa do `pactl` disponível no `PATH`, que o PulseAudio também fornece, então deve funcionar do mesmo jeito.
-
-Esses pacotes não se atualizam sozinhos: baixe o arquivo novo quando sair versão. O instalador acima atualiza.
-
-### Pacote Debian / Ubuntu
-
-Um `.deb` é publicado na [página de Releases](../../releases) junto com o AppImage. Ele pede Ubuntu 22.04 ou Debian 12 ou mais novo, cria o atalho no menu e instala o que precisa pelo seu gerenciador de pacotes:
-
-```bash
-sudo apt install ./openmic_*_amd64.deb
-```
-
-### Arch Linux
-
-O [`desktop-rs/packaging/aur`](desktop-rs/packaging/aur) tem um `PKGBUILD`, que compila o app no seu computador:
-
-```bash
-cd desktop-rs/packaging/aur
-makepkg -si
-```
 
 ### Rodando em segundo plano
 
@@ -331,7 +239,7 @@ flutter test
 flutter analyze
 ```
 
-A pasta `desktop/` tem o app de computador anterior, em Python, que se troca sozinho por este. O protocolo entre os dois apps está documentado em [docs/protocol.md](docs/protocol.md). Os dois conjuntos de testes rodam em todo push e pull request, o do desktop em Linux, Windows e macOS.
+O protocolo entre os dois apps está documentado em [docs/protocol.md](docs/protocol.md). Os dois conjuntos de testes, e mais um com os dois apps juntos em um celular emulado, rodam em todo push e pull request, o do desktop em Linux, Windows e macOS.
 
 ### Feito com
 
@@ -339,4 +247,4 @@ A pasta `desktop/` tem o app de computador anterior, em Python, que se troca soz
 
 ### Publicando uma mudança
 
-Faça o merge na `main`; não há nada para compilar ou subir. Uma mudança em `desktop-rs/` é compilada, testada e publicada para todos os sistemas, e as instalações pegam sozinhas; uma em `mobile/` é compilada, assinada e publicada como APK. Tags (`v1.2.3`) só são necessárias para gerar AppImage e `.deb` novos.
+Faça o merge na `main`; não há nada para compilar ou subir. Uma mudança em `desktop-rs/` é compilada, testada e publicada para todos os sistemas, e as instalações pegam sozinhas; uma em `mobile/` é compilada, assinada e publicada como APK.

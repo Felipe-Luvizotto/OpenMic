@@ -26,13 +26,14 @@ try:
     if sys.platform != "linux":
         phone = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         phone.settimeout(5)
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "desktop"))
-        from openmic import protocol
-
-        phone.sendto(protocol.pack_hello("Test phone"), ("127.0.0.1", 45820))
-        kind, pin = protocol.unpack(phone.recv(2048))[:2]
-        phone.sendto(protocol.pack_pair_response(pin), ("127.0.0.1", 45820))
-        print("answered:", kind, "then", protocol.unpack(phone.recv(2048))[0])
+        # See docs/protocol.md: hello, a PIN back, the PIN confirmed, paired.
+        phone.sendto(b"\x01\x01Test phone", ("127.0.0.1", 45820))
+        challenge = phone.recv(2048)
+        assert challenge[0] == 0x04 and len(challenge) == 7, challenge
+        phone.sendto(b"\x05" + challenge[1:], ("127.0.0.1", 45820))
+        answer = phone.recv(2048)
+        assert answer[0] == 0x06 and len(answer) == 33, answer
+        print("paired")
     print("the app opened")
 finally:
     app.kill()

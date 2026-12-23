@@ -9,7 +9,6 @@ on:
     branches: [main]
     paths: &paths
       - "desktop-rs/**"
-      - "desktop/openmic/switch.py"
       - "install.*"
       - ".github/workflows/desktop.yml"
   pull_request:
@@ -34,7 +33,7 @@ jobs:
           - { os: ubuntu-22.04, name: openmic-linux-x86_64 }
           - { os: ubuntu-22.04-arm, name: openmic-linux-aarch64 }
           - { os: windows-latest, name: openmic-windows-x86_64 }
-          - { os: macos-15, name: openmic-macos-aarch64 }
+          - { os: macos-26, name: openmic-macos-aarch64 }
           - { os: macos-15-intel, name: openmic-macos-x86_64 }
     runs-on: ${{ matrix.os }}
     defaults:
@@ -95,7 +94,14 @@ jobs:
             }
           }
 
+      - name: Keep the app opening on older systems than this one (Mac with Apple chip)
+        if: matrix.os == 'macos-26'
+        run: echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
+
       - run: cargo build --release
+
+      - if: matrix.os == 'macos-26'
+        run: otool -l target/release/openmic | grep -E 'minos 11\.0$'
 
       - run: cargo clippy --release --all-targets -- -D warnings
 
@@ -114,19 +120,11 @@ jobs:
             python3 packaging/smoke.py ../app/openmic
           fi
 
-      - name: Switch from the Python app, then uninstall
+      - name: Install, open and uninstall
         run: |
           mkdir ../site && cp ../out/*.tar.gz ../site/
           if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
-          $run python3 packaging/check_switch.py ../site
-
-      - name: Make the Linux packages and open them
-        if: matrix.name == 'openmic-linux-x86_64'
-        run: |
-          packaging/linux_packages.sh ../out/${{ matrix.name }}.tar.gz ../packages
-          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a python3 packaging/smoke.py ../packages/OpenMic-x86_64.AppImage
-          sudo apt-get install -q -y "$(realpath ../packages)"/*.deb
-          xvfb-run -a python3 packaging/smoke.py /usr/bin/openmic
+          $run python3 packaging/check_install.py ../site
 
       - uses: actions/upload-artifact@v4
         with:
@@ -152,7 +150,6 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        # A prerelease, so that "latest release" keeps meaning a tagged one.
         # builds.txt goes last: it is what makes installed copies update.
         run: |
           (git rev-list --count HEAD; cd out && sha256sum -- *.tar.gz) > builds.txt

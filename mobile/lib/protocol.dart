@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-/// Wire protocol shared with the desktop app. See desktop/openmic/protocol.py
-/// and docs/protocol.md for the full spec.
+/// Wire protocol shared with the desktop app. See docs/protocol.md for the
+/// full spec.
 class Protocol {
   static const int hello = 0x01;
   static const int audio = 0x02;        // raw PCM16 (legacy)

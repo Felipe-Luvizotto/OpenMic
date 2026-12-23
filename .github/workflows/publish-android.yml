@@ -71,7 +71,6 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        # A prerelease, so that "latest release" keeps meaning a tagged one.
         # version.txt goes last: it is what makes phones offer the APK.
         run: |
           gh release view android-latest >/dev/null 2>&1 ||

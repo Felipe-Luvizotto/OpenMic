@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=OpenMic
-Comment=Use your phone as a wireless microphone
-Exec=openmic
-Icon=openmic
-Categories=AudioVideo;Audio;
-Terminal=false
-StartupWMClass=openmic
