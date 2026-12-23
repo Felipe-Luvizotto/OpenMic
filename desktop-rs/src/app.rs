@@ -89,6 +89,7 @@ pub struct App {
     meter_timer: Timer,
     stats_timer: Timer,
     slow_timer: Timer,
+    save_timer: Timer,
 }
 
 pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
@@ -158,6 +159,7 @@ impl App {
             meter_timer: Timer::default(),
             stats_timer: Timer::default(),
             slow_timer: Timer::default(),
+            save_timer: Timer::default(),
         }
     }
 
@@ -450,9 +452,16 @@ impl App {
 
     // ----------------------------------------------------------- settings
 
+    /// Soon, as a slider being dragged changes many times a second. The
+    /// computer may be turned off without this app ever being closed.
+    fn save_soon(&self) {
+        self.save_timer.start(TimerMode::SingleShot, Duration::from_millis(500), || with(|app| app.settings.save()));
+    }
+
     fn set_volume(&mut self, percent: i32) {
         self.settings.gain_percent = percent.clamp(0, 500) as u32;
         self.bridge.set_gain(self.settings.gain_percent);
+        self.save_soon();
         if let Some(window) = &self.window {
             window.set_volume(percent);
         }
@@ -461,6 +470,7 @@ impl App {
     fn set_denoise(&mut self, on: bool) {
         self.settings.noise_suppression = on;
         self.bridge.denoise.store(on, Relaxed);
+        self.save_soon();
         if let Some(window) = &self.window {
             window.set_denoise(on);
         }
@@ -469,6 +479,7 @@ impl App {
     fn set_voice_only(&mut self, on: bool) {
         self.settings.voice_only = on;
         self.bridge.voice_only.store(on, Relaxed);
+        self.save_soon();
         if let Some(window) = &self.window {
             window.set_voice_only(on);
         }
@@ -486,6 +497,7 @@ impl App {
 
     fn set_port(&mut self, port: u16) {
         self.settings.port = port;
+        self.save_soon();
         if let Some(window) = &self.window {
             window.set_port(port.into());
         }
