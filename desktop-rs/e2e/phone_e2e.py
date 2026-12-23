@@ -5,10 +5,14 @@ the virtual microphone other apps would use. Needs a booted emulator
 started with ``-grpc 8554``, the APK installed, and a screen (Xvfb is fine) —
 see phone-test.yml.
 
-    python e2e/phone_e2e.py DESKTOP_PROGRAM OUTPUT_DIR
+    python e2e/phone_e2e.py DESKTOP_PROGRAM OUTPUT_DIR UPDATES_DIR
+
+UPDATES_DIR holds what the phone finds when it looks for a new version.
 """
 
 import base64
+import functools
+import http.server
 import io
 import json
 import os
@@ -29,6 +33,7 @@ BEEP_HZ = 440
 PACKAGE = "dev.openmic.openmic_mobile"
 PROGRAM = sys.argv[1]
 OUT = Path(sys.argv[2])
+UPDATES = Path(sys.argv[3])
 SOAK_MINUTES = float(os.environ.get("SOAK_MINUTES", "1"))
 STARTED = time.monotonic()
 
@@ -263,6 +268,41 @@ def stay_audible(seconds: float) -> None:
     log(f"  never quiet (worst 5 s: {fewest} of about 50 slices)")
 
 
+def serve_updates() -> None:
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(UPDATES))
+    server = http.server.ThreadingHTTPServer(("0.0.0.0", 8000), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+def installed_version() -> str:
+    return re.search(r"versionCode=(\d+)", adb("shell", "dumpsys", "package", PACKAGE)).group(1)
+
+
+def update_from_inside(phone: Phone, screenshot) -> None:
+    """Taps the app's own button and answers whatever Android asks."""
+    old, new = installed_version(), (UPDATES / "version.txt").read_text().strip()
+    assert old != new, "nothing to update to"
+    phone.tap("^Update OpenMic$")
+    asked = []
+    deadline = time.monotonic() + 180
+    while installed_version() != new:
+        assert time.monotonic() < deadline, f"still version {old}; Android asked {asked}, now {phone.texts()}"
+        for node in phone._nodes():
+            text = node.get("text") or ""
+            assert "It did not work" not in f"{text}{node.get('content-desc')}", "the update failed"
+            # Whether this app may install, and then whether to go ahead.
+            if text in ("Settings", "Allow from this source", "Update", "Install"):
+                screenshot(f"update-{len(asked)}")
+                asked.append(text)
+                phone._tap(node)
+                time.sleep(2)
+                if text == "Allow from this source":
+                    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+                break
+        time.sleep(1)
+    log(f"  from version {old} to {new}; Android asked: {asked or 'nothing'}")
+
+
 def print_contact_sheet() -> None:
     """All screenshots side by side, in the log, for reading without a download."""
     height = 640
@@ -295,6 +335,7 @@ def main() -> None:
         time.sleep(0.2)
         desktop.screenshot(OUT / f"{shots}-{name}-desktop.png")
 
+    serve_updates()
     beeper = Beeper(home)
     try:
         log("Opening the app and pairing")
@@ -377,6 +418,19 @@ def main() -> None:
         desktop.check()
         log(f"  desktop uses {desktop.memory()}")
         screenshot("end")
+
+        log("Updating the phone app from inside")
+        phone.tap("^Disconnect$")
+        update_from_inside(phone, screenshot)
+        time.sleep(3)
+        adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+        phone.wait_text("Microphone off")
+        assert not any("Update OpenMic" in text for text in phone.texts()), "still offers the update"
+        phone.tap("Type the address instead")
+        phone.submit(0, "10.0.2.2")
+        phone.wait_text("On air")  # without pairing or asking anything again
+        wait_for_beeps(30)
+        screenshot("updated")
         desktop.close()
         log("Everything works")
     except Exception:

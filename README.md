@@ -5,6 +5,12 @@
 
 Turn your Android or iPhone into a wireless microphone for Linux, Windows and Mac over your WiFi network — an actively maintained alternative to WoMic and AudioRelay. Free, with no time limit.
 
+<p align="center">
+  <img src="docs/images/desktop.png" alt="The desktop app, showing which program is using the microphone" height="420">
+  &nbsp;
+  <img src="docs/images/phone.png" alt="The phone app, on air" height="420">
+</p>
+
 - **Desktop app** (Linux, Windows, macOS): provides a virtual microphone and receives the audio stream from your phone.
 - **Mobile app** (Android and iOS): captures your phone's microphone and streams it to the desktop app.
 
@@ -50,7 +56,7 @@ openmic update     # get the latest version: a download of about 20 MB
 openmic uninstall  # remove it
 ```
 
-On every system there is also a "Check for updates" button in the app, under "Settings and details".
+There is no need to update by hand: on every system, OpenMic gets new versions ready by itself, and a button offers to restart when one is. Otherwise it takes over the next time you open the app. "Check for updates", under "Settings and details", looks right away.
 
 ### AppImage (works on any distro)
 
@@ -116,9 +122,9 @@ On Android:
 4. If Play Protect says it doesn't know the app, open the details and choose to install anyway. There is no need to turn it off.
 5. Open OpenMic on the phone, pick your computer and confirm the PIN.
 
-After installing, you can take that permission back from the browser: OpenMic keeps working, and only asks again when you install an update. Reading this on the phone? [Download it directly](../../releases/download/android-latest/OpenMic.apk).
+After installing, you can take that permission back from the browser: OpenMic keeps working. Reading this on the phone? [Download it directly](../../releases/download/android-latest/OpenMic.apk).
 
-When a newer version is out, the app shows a button to download it; that check is the only time it contacts the internet.
+**Updates** come from inside the app: when there is a new version, an "Update OpenMic" button appears; tap it and the app downloads and installs it over itself. The first time, Android asks you to allow it. The app closes when it finishes: open it again, everything is as you left it. Checking for and downloading updates is the only time the app contacts the internet.
 
 While streaming, the Android app shows a persistent "OpenMic ativo" notification. This isn't optional — it runs a foreground service so Android doesn't suspend microphone capture when you lock your screen or switch apps. It goes away when you disconnect.
 
@@ -127,7 +133,8 @@ iOS isn't distributed yet: signing and TestFlight need a paid Apple Developer ac
 ## While you're connected
 
 - **Hear yourself**: click "Test microphone" on the computer to hear exactly what others would. Use headphones, or the phone picks up its own sound and echoes.
-- **Audio quality**: the phone offers 16, 24 (default) and 48 kbps. Lower survives a congested network; higher sounds better when the WiFi can carry it. Your choice is remembered.
+- **Audio quality**: the phone offers 16, 24 and 48 kbps (default), which is still very little for WiFi. Lower survives a congested network. Your choice is remembered.
+- **Who is listening**: the desktop app says which program is using the microphone, and warns when your call app is on a different one.
 - **Connection quality**: the desktop app shows the audio level, bandwidth and packet loss live — that's how you tell "the WiFi is bad" apart from "the microphone is bad".
 - **Background noise**: the computer removes it with [RNNoise](https://github.com/xiph/rnnoise), a small neural network trained to keep only the voice, so typing and fans go too. Everything runs on your computer. For music, or with the phone far away, turn off "Strong noise reduction" under "Settings and details". On Macs with Intel processors or older versions of macOS, where RNNoise isn't available, a simpler reduction is used.
 - **Dropouts**: every bit of voice is sent twice, so a short WiFi loss usually isn't heard at all. Audio frames are played in sequence order, and a lost frame is reconstructed by the codec instead of clicking. The buffer adapts to your WiFi: around 20 ms on a good network, more on a bad one, and it shrinks back after a stall instead of leaving the microphone delayed.
@@ -161,13 +168,19 @@ The `desktop/` folder holds the previous desktop app, in Python, which moves its
 
 ### Publishing a change
 
-Merge it to `main`; there is nothing to build or upload. A change under `desktop-rs/` is built, tested and published for every system, and installs get it with "Check for updates"; one under `mobile/` is built, signed and published as an APK. Tags (`v1.2.3`) are only needed for a new AppImage and `.deb`.
+Merge it to `main`; there is nothing to build or upload. A change under `desktop-rs/` is built, tested and published for every system, and installs get it by themselves; one under `mobile/` is built, signed and published as an APK. Tags (`v1.2.3`) are only needed for a new AppImage and `.deb`.
 
 ---
 
 # Tutorial Português OpenMic 🇧🇷
 
 Transforme seu Android ou iPhone em um microfone sem fio para Linux, Windows e Mac pela sua rede WiFi — uma alternativa ao WoMic e AudioRelay mantida ativamente. Grátis e sem limite de tempo.
+
+<p align="center">
+  <img src="docs/images/desktop.png" alt="O app do computador, mostrando qual programa está usando o microfone" height="420">
+  &nbsp;
+  <img src="docs/images/phone.png" alt="O app do celular, no ar" height="420">
+</p>
 
 - **App desktop** (Linux, Windows, macOS): fornece um microfone virtual e recebe o áudio transmitido pelo celular.
 - **App mobile** (Android e iOS): captura o microfone do celular e transmite para o app desktop.
@@ -214,7 +227,7 @@ openmic update     # pegar a versão mais nova: um download de uns 20 MB
 openmic uninstall  # remover
 ```
 
-Em qualquer sistema, o app também tem um botão "Buscar atualização", em "Ajustes e detalhes".
+Não precisa atualizar na mão: em qualquer sistema, o OpenMic deixa a versão nova pronta sozinho e mostra um botão para reiniciar. Se você não clicar, ela entra na próxima vez que abrir o app. O "Buscar atualização", em "Ajustes e detalhes", procura na hora.
 
 ### AppImage (funciona em qualquer distro)
 
@@ -280,9 +293,9 @@ No Android:
 4. Se o Play Protect avisar que não conhece o app, abra os detalhes e escolha instalar assim mesmo. Não precisa desativar nada.
 5. Abra o OpenMic no celular, escolha o seu computador e confirme o PIN.
 
-Depois de instalar, você pode tirar essa permissão do navegador: o OpenMic continua funcionando, e só vai pedir de novo quando você instalar uma atualização. Está lendo isto no celular? [Baixe direto](../../releases/download/android-latest/OpenMic.apk).
+Depois de instalar, você pode tirar essa permissão do navegador: o OpenMic continua funcionando. Está lendo isto no celular? [Baixe direto](../../releases/download/android-latest/OpenMic.apk).
 
-Quando sair versão nova, o app mostra um botão para baixar; essa consulta é a única vez que ele acessa a internet.
+As **atualizações** vêm de dentro do app: quando sai versão nova, aparece o botão "Atualizar o OpenMic"; toque nele e o app baixa e instala por cima dele mesmo. Na primeira vez, o Android pede sua permissão. O app fecha quando termina: abra de novo, e está tudo como você deixou. Buscar e baixar atualizações é a única vez que o app acessa a internet.
 
 Enquanto transmite, o app Android mostra uma notificação persistente "OpenMic ativo". Isso não é opcional — ela roda um serviço em foreground pra o Android não suspender a captura do microfone quando você trava a tela ou troca de app. Some quando você desconecta.
 
@@ -291,7 +304,8 @@ O iOS ainda não é distribuído: assinar e publicar no TestFlight exige conta p
 ## Enquanto estiver conectado
 
 - **Ouça a si mesmo**: clique em "Testar microfone" no computador para ouvir exatamente o que os outros ouviriam. Use fone, senão o celular capta o próprio som e dá eco.
-- **Qualidade do áudio**: o celular oferece 16, 24 (padrão) e 48 kbps. Menor aguenta rede congestionada; maior soa melhor quando o WiFi dá conta. A escolha fica salva.
+- **Qualidade do áudio**: o celular oferece 16, 24 e 48 kbps (padrão), que ainda é bem pouco para o WiFi. Menor aguenta rede congestionada. A escolha fica salva.
+- **Quem está ouvindo**: o app do computador diz qual programa está usando o microfone e avisa quando o app da chamada está em outro.
 - **Qualidade da conexão**: o app do computador mostra o nível do áudio, a banda e a perda de pacotes ao vivo — é assim que você separa "o WiFi está ruim" de "o microfone está ruim".
 - **Ruído de fundo**: o computador tira com o [RNNoise](https://github.com/xiph/rnnoise), uma pequena rede neural treinada para deixar só a voz, então teclado e ventilador também somem. Tudo roda no seu computador. Para música, ou com o celular longe, desligue "Redução forte" em "Ajustes e detalhes". Em Macs com processador Intel ou versões antigas do macOS, onde o RNNoise não está disponível, é usada uma redução mais simples.
 - **Cortes no áudio**: cada pedaço de voz é enviado duas vezes, então uma perda curta do WiFi geralmente nem é ouvida. Os quadros são tocados em ordem de sequência, e quadro perdido é reconstruído pelo codec em vez de dar estalo. O buffer se adapta ao seu WiFi: uns 20 ms em rede boa, mais em rede ruim, e volta a encolher depois de uma travada em vez de deixar o microfone atrasado.
@@ -325,4 +339,4 @@ A pasta `desktop/` tem o app de computador anterior, em Python, que se troca soz
 
 ### Publicando uma mudança
 
-Faça o merge na `main`; não há nada para compilar ou subir. Uma mudança em `desktop-rs/` é compilada, testada e publicada para todos os sistemas, e as instalações pegam pelo "Buscar atualização"; uma em `mobile/` é compilada, assinada e publicada como APK. Tags (`v1.2.3`) só são necessárias para gerar AppImage e `.deb` novos.
+Faça o merge na `main`; não há nada para compilar ou subir. Uma mudança em `desktop-rs/` é compilada, testada e publicada para todos os sistemas, e as instalações pegam sozinhas; uma em `mobile/` é compilada, assinada e publicada como APK. Tags (`v1.2.3`) só são necessárias para gerar AppImage e `.deb` novos.

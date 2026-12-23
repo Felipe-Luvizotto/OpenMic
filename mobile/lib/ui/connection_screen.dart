@@ -76,7 +76,10 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   bool _awake = false;
   // Survives reconnecting: a muted phone must not come back live by itself.
   bool _muted = false;
-  bool _updateAvailable = false;
+  // What the update button says; null when there is nothing newer.
+  String? _updateLabel;
+  bool _updating = false;
+  bool _updateFailed = false;
   bool _userInitiatedDisconnect = false;
   // Which connect attempt is current. One that was cancelled keeps waiting
   // for its reply in the background, and must not touch the next one.
@@ -111,7 +114,36 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
 
   Future<void> _checkForUpdate() async {
     final bool available = await updateAvailable();
-    if (mounted && available) setState(() => _updateAvailable = true);
+    if (mounted && available) setState(() => _updateLabel = Strings.tr('update_available'));
+  }
+
+  Future<void> _update() async {
+    if (_updateFailed) return openUrl(apkUrl);
+    void show(String label) {
+      if (mounted) setState(() => _updateLabel = label);
+    }
+
+    setState(() => _updating = true);
+    show(Strings.tr('update_downloading', <String, Object?>{'percent': 0}));
+    try {
+      final File apk = await downloadUpdate(
+        (int percent) => show(Strings.tr('update_downloading', <String, Object?>{'percent': percent})),
+      );
+      show(Strings.tr('update_installing'));
+      await installUpdate(apk.path, _updateDidNotWork);
+    } on Exception catch (error) {
+      _logDebug('Could not update: $error');
+      _updateDidNotWork();
+    }
+  }
+
+  void _updateDidNotWork() {
+    if (!mounted) return;
+    setState(() {
+      _updating = false;
+      _updateFailed = true;
+      _updateLabel = Strings.tr('update_failed');
+    });
   }
 
   /// Keeps the radio, the processor and the microphone usable with the screen
@@ -544,10 +576,9 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         encoder: AudioEncoder.pcm16bits,
         sampleRate: Protocol.sampleRate,
         numChannels: Protocol.channels,
-        // Best-effort: uses the platform's native noise suppressor (Android
-        // NoiseSuppressor effect / iOS voice processing) when the device
-        // supports it. No-op otherwise — never throws.
-        noiseSuppress: true,
+        // The computer removes the noise: a second filter, here, would only
+        // take away more of the voice.
+        noiseSuppress: false,
         // The default pauses for good as soon as anything else on the phone
         // makes a sound. iOS does stop recording for calls: resume after.
         audioInterruption: Platform.isIOS
@@ -790,7 +821,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         onMicVolume: (int percent) => setState(() => _micVolume = percent),
         onMicVolumeEnd: _saveMicVolume,
         onBitrateChanged: _onBitrateChanged,
-        onUpdate: _updateAvailable ? () => openUrl(apkUrl) : null,
+        updateLabel: _updateLabel,
+        onUpdate: _updating ? null : _update,
       ),
     );
   }

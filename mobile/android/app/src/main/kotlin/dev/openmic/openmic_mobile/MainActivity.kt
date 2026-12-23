@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 /**
  * Native helpers for two problems Android causes for a background audio
@@ -52,7 +53,9 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName).setMethodCallHandler { call, result ->
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+        UpdateReceiver.onFailure = { channel.invokeMethod("updateFailed", null) }
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "acquire" -> {
                     acquireWifiLock()
@@ -85,6 +88,18 @@ class MainActivity : FlutterActivity() {
                     val info = packageManager.getPackageInfo(packageName, 0)
                     @Suppress("DEPRECATION")
                     result.success(info.versionCode)
+                }
+                "installUpdate" -> {
+                    val apk = File(call.argument<String>("path")!!)
+                    val context = applicationContext
+                    Thread {
+                        try {
+                            UpdateReceiver.install(context, apk)
+                            runOnUiThread { result.success(null) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("not_installed", e.message, null) }
+                        }
+                    }.start()
                 }
                 "openUrl" -> {
                     try {
@@ -132,6 +147,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        UpdateReceiver.onFailure = null
         releaseWifiLock()
         stopStreamingForegroundService()
         super.onDestroy()

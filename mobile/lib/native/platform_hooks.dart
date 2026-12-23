@@ -54,6 +54,15 @@ Future<int?> appVersionCode() async {
   }
 }
 
+/// Hands the APK at [path] to Android, which closes this app to replace it.
+/// [onFailure] is called later if that doesn't happen after all.
+Future<void> installUpdate(String path, void Function() onFailure) {
+  _nativeChannel.setMethodCallHandler((MethodCall call) async {
+    if (call.method == 'updateFailed') onFailure();
+  });
+  return _nativeChannel.invokeMethod<void>('installUpdate', <String, String>{'path': path});
+}
+
 /// Opens [url] in the browser.
 Future<void> openUrl(String url) => _invoke('openUrl', <String, String>{'url': url});
 

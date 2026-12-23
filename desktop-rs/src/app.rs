@@ -3,7 +3,7 @@
 //! The window exists only while it is open: closed to the tray, the app is
 //! just the sound and the icon, which keeps it light.
 
-use openmic::audio::{self, Failure, Monitor, Output};
+use openmic::audio::{self, Failure, Listener, Monitor, Output};
 use openmic::bridge::{Bridge, Stats};
 use openmic::discovery::Advertiser;
 use openmic::server::{Event, Server};
@@ -83,13 +83,18 @@ pub struct App {
     log: VecDeque<String>,
     addresses: Vec<Ipv4Addr>,
     levels: Rc<VecModel<f32>>,
+    /// The programs recording just now, if this system tells.
+    listeners: Vec<Listener>,
+    looking: bool,
     window: Option<AppWindow>,
     backdrop_size: (u32, u32),
     tray: Option<Tray>,
     meter_timer: Timer,
     stats_timer: Timer,
+    listeners_timer: Timer,
     slow_timer: Timer,
     save_timer: Timer,
+    update_timer: Timer,
 }
 
 pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
@@ -115,6 +120,8 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
         if app.settings.active {
             app.turn_on();
         }
+        // Not at once: the network may still be waking up with the computer.
+        app.update_timer.start(TimerMode::SingleShot, Duration::from_secs(30), || with(App::update_quietly));
         app.slow_timer.start(TimerMode::Repeated, Duration::from_secs(10), || with(App::every_ten_seconds));
     });
     slint::run_event_loop_until_quit()?;
@@ -153,13 +160,17 @@ impl App {
             log: VecDeque::new(),
             addresses: system::addresses(),
             levels: Rc::new(VecModel::from(vec![0.0; BARS])),
+            listeners: Vec::new(),
+            looking: false,
             window: None,
             backdrop_size: (0, 0),
             tray: None,
             meter_timer: Timer::default(),
             stats_timer: Timer::default(),
+            listeners_timer: Timer::default(),
             slow_timer: Timer::default(),
             save_timer: Timer::default(),
+            update_timer: Timer::default(),
         }
     }
 
@@ -416,9 +427,11 @@ impl App {
         if self.window.is_some() && self.running.is_some() {
             self.meter_timer.start(TimerMode::Repeated, Duration::from_millis(40), || with(App::move_meter));
             self.stats_timer.start(TimerMode::Repeated, Duration::from_secs(1), || with(App::show_state));
+            self.listeners_timer.start(TimerMode::Repeated, Duration::from_secs(3), || with(App::look_for_listeners));
         } else {
             self.meter_timer.stop();
             self.stats_timer.stop();
+            self.listeners_timer.stop();
         }
     }
 
@@ -429,6 +442,24 @@ impl App {
             }
             self.levels.set_row_data(BARS - 1, self.bridge.level());
         }
+    }
+
+    /// On its own thread, as asking the system can take a moment.
+    fn look_for_listeners(&mut self) {
+        let Some(running) = &self.running else { return };
+        if self.looking || !matches!(self.state, State::Connected(_)) {
+            return;
+        }
+        self.looking = true;
+        let microphone = running.output.microphone;
+        std::thread::spawn(move || {
+            let found = audio::listeners(microphone).unwrap_or_default();
+            later(|app| {
+                app.looking = false;
+                app.listeners = found;
+                app.show_state();
+            });
+        });
     }
 
     fn clear_meter(&mut self) {
@@ -521,6 +552,29 @@ impl App {
         }
     }
 
+    /// Gets a new version ready by itself, now and every few hours. It takes
+    /// over the next time the app starts, so a call is never interrupted.
+    fn update_quietly(&mut self) {
+        if !updater::is_managed() || self.update == Update::Installed {
+            return;
+        }
+        self.update_timer.start(TimerMode::SingleShot, Duration::from_secs(6 * 3600), || with(App::update_quietly));
+        if self.update == Update::Idle {
+            self.update = Update::Checking;
+            self.show_state();
+            std::thread::spawn(|| {
+                let result = updater::update();
+                later(|app| match result {
+                    Ok(true) => app.updated(result),
+                    _ => {
+                        app.update = Update::Idle; // nobody asked, so nobody is told
+                        app.show_state();
+                    }
+                });
+            });
+        }
+    }
+
     fn updated(&mut self, result: Result<bool, String>) {
         self.update = if result == Ok(true) { Update::Installed } else { Update::Idle };
         self.note(match result {
@@ -538,6 +592,9 @@ impl App {
     // ------------------------------------------------------------ showing
 
     fn set_state(&mut self, state: State) {
+        if !matches!(state, State::Connected(_)) {
+            self.listeners.clear();
+        }
         self.state = state;
         self.show_state();
     }
@@ -589,10 +646,7 @@ impl App {
             ),
             State::Connected(name) => (
                 self.say(&format!("On air: {name}"), &format!("No ar: {name}")),
-                self.say(
-                    &format!("Choose “{}” as the microphone in your call app", microphone),
-                    &format!("Escolha “{}” como microfone no app da chamada", microphone),
-                ),
+                self.who_is_listening(microphone),
             ),
         };
         let text = SharedString::from;
@@ -606,6 +660,7 @@ impl App {
         window.set_testing(self.test.is_some());
         window.set_need_cable(self.cable_missing);
         window.set_can_update(updater::is_managed());
+        window.set_update_ready(self.update == Update::Installed);
         window.set_update_enabled(self.update != Update::Checking);
         window.set_update_label(text(match self.update {
             Update::Idle => self.say("Check for updates", "Buscar atualização"),
@@ -618,6 +673,29 @@ impl App {
         let addresses: Vec<String> = self.addresses.iter().map(Ipv4Addr::to_string).collect();
         window.set_addresses(text(addresses.join(", ")));
         window.set_log(text(self.log.iter().cloned().collect::<Vec<_>>().join("\n")));
+    }
+
+    fn who_is_listening(&self, microphone: &str) -> String {
+        let mut apps: Vec<&str> = self.listeners.iter().filter(|l| l.ours).map(|l| l.app.as_str()).collect();
+        apps.sort_unstable();
+        apps.dedup();
+        if let [first, rest @ ..] = apps.as_slice() {
+            let more = if rest.is_empty() { String::new() } else { format!(" +{}", rest.len()) };
+            return self.say(
+                &format!("{first}{more} is using this microphone"),
+                &format!("{first}{more} está usando este microfone"),
+            );
+        }
+        match self.listeners.first() {
+            Some(Listener { app, device, .. }) => self.say(
+                &format!("{app} is using another microphone ({device}). Change it to “{microphone}” there."),
+                &format!("{app} está usando outro microfone ({device}). Troque para “{microphone}” nele."),
+            ),
+            None => self.say(
+                &format!("Choose “{microphone}” as the microphone in your call app"),
+                &format!("Escolha “{microphone}” como microfone no app da chamada"),
+            ),
+        }
     }
 
     fn describe(&self, stats: &Stats) -> String {

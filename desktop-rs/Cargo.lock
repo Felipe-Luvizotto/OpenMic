@@ -3365,6 +3365,7 @@ dependencies = [
  "sha2",
  "slint",
  "slint-build",
+ "windows",
  "winreg",
  "zbus",
 ]

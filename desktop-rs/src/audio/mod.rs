@@ -10,6 +10,9 @@ mod cable;
 #[cfg(not(target_os = "linux"))]
 pub use cable::*;
 
+mod listeners;
+pub use listeners::{listeners, Listener};
+
 #[derive(Debug, PartialEq)]
 pub enum Failure {
     /// Windows and macOS need a virtual cable, and none is installed.

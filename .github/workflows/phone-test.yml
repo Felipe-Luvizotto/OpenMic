@@ -58,14 +58,22 @@ jobs:
       - name: Build the phone app
         working-directory: mobile
         # A release build, like the published one, signed with the debug key.
+        # The second, with a higher number, is what the first updates to.
         # Tried again after a pause: the sites it downloads from turn requests
         # away when there are too many.
         run: |
-          for pause in 60 120 0; do
-            flutter build apk --release --target-platform android-x64 && exit 0
-            sleep "$pause"
-          done
-          exit 1
+          mkdir -p ../updates
+          echo 3 > ../updates/version.txt
+          build() {
+            for pause in 60 120 0; do
+              flutter build apk --release --target-platform android-x64 --build-number="$1" \
+                --dart-define=OPENMIC_UPDATES=http://10.0.2.2:8000 &&
+                cp build/app/outputs/flutter-apk/app-release.apk "$2" && return 0
+              sleep "$pause"
+            done
+            return 1
+          }
+          build 2 ../OpenMic-old.apk && build 3 ../updates/OpenMic.apk
 
       - name: Set up audio
         run: |
@@ -95,8 +103,8 @@ jobs:
           script: |
             mkdir -p phone-test
             adb shell settings put global hide_error_dialogs 1
-            adb install mobile/build/app/outputs/flutter-apk/app-release.apk
-            xvfb-run -a -s "-screen 0 460x720x24" python desktop-rs/e2e/phone_e2e.py desktop-rs/target/release/openmic phone-test
+            adb install OpenMic-old.apk
+            xvfb-run -a -s "-screen 0 460x720x24" python desktop-rs/e2e/phone_e2e.py desktop-rs/target/release/openmic phone-test updates
 
       - uses: actions/upload-artifact@v4
         if: always()
