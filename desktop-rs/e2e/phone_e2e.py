@@ -278,10 +278,24 @@ def installed_version() -> str:
     return re.search(r"versionCode=(\d+)", adb("shell", "dumpsys", "package", PACKAGE)).group(1)
 
 
+def allow_this_source(phone: Phone, label) -> None:
+    """Turns the switch on, never back off, and leaves that screen."""
+    def is_on() -> bool:
+        return any(n.get("checkable") == "true" and n.get("checked") == "true" for n in phone._nodes())
+
+    if not is_on():
+        phone._tap(label)
+        time.sleep(2)
+    if is_on():
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
+
 def update_from_inside(phone: Phone, screenshot) -> None:
     """Taps the app's own button and answers whatever Android asks."""
     old, new = installed_version(), (UPDATES / "version.txt").read_text().strip()
     assert old != new, "nothing to update to"
+    # Its notification would cover part of the screen.
+    adb("shell", "am", "force-stop", "com.google.android.deskclock")
     phone.tap("^Update OpenMic$")
     asked = []
     deadline = time.monotonic() + 180
@@ -293,13 +307,16 @@ def update_from_inside(phone: Phone, screenshot) -> None:
             # Whether this app may install, and then whether to go ahead.
             if text in ("Settings", "Allow from this source", "Update", "Install"):
                 screenshot(f"update-{len(asked)}")
-                asked.append(text)
-                phone._tap(node)
-                time.sleep(2)
                 if text == "Allow from this source":
-                    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+                    allow_this_source(phone, node)
+                else:
+                    phone._tap(node)
+                asked.append(text)
+                time.sleep(2)
                 break
         time.sleep(1)
+    closed = "REQUEST_INSTALL_PACKAGES changed" in adb("logcat", "-d", "-s", "ActivityManager:I")
+    log(f"  Android closed the app when it was allowed: {closed}")
     log(f"  from version {old} to {new}; Android asked: {asked or 'nothing'}")
 
 

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openmic_mobile/update_check.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test('only a higher build number is an update', () {
@@ -14,6 +15,18 @@ void main() {
     expect(isNewer('42', 1), isFalse);
     expect(isNewer('42', null), isFalse);
     expect(isNewer('<html>', 41), isFalse);
+  });
+
+  test('an interrupted update goes on once, and only if recent', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    expect(await takeInterruptedUpdate(), isFalse);
+    await rememberUpdateStarted();
+    expect(await takeInterruptedUpdate(), isTrue);
+    expect(await takeInterruptedUpdate(), isFalse);
+
+    final int old = DateTime.now().subtract(const Duration(hours: 1)).millisecondsSinceEpoch;
+    SharedPreferences.setMockInitialValues(<String, Object>{'update_started': old});
+    expect(await takeInterruptedUpdate(), isFalse);
   });
 
   group('downloading', () {

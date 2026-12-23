@@ -114,7 +114,10 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
 
   Future<void> _checkForUpdate() async {
     final bool available = await updateAvailable();
-    if (mounted && available) setState(() => _updateLabel = Strings.tr('update_available'));
+    if (!mounted || !available) return;
+    setState(() => _updateLabel = Strings.tr('update_available'));
+    final bool interrupted = await takeInterruptedUpdate();
+    if (mounted && interrupted && !_updating && _status == ConnectionStatus.disconnected) await _update();
   }
 
   Future<void> _update() async {
@@ -126,6 +129,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     setState(() => _updating = true);
     show(Strings.tr('update_downloading', <String, Object?>{'percent': 0}));
     try {
+      await rememberUpdateStarted();
       final File apk = await downloadUpdate(
         (int percent) => show(Strings.tr('update_downloading', <String, Object?>{'percent': percent})),
       );
@@ -138,6 +142,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   }
 
   void _updateDidNotWork() {
+    unawaited(takeInterruptedUpdate());
     if (!mounted) return;
     setState(() {
       _updating = false;
