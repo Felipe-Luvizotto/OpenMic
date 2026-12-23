@@ -33,7 +33,7 @@ jobs:
           - { os: ubuntu-22.04, name: openmic-linux-x86_64 }
           - { os: ubuntu-22.04-arm, name: openmic-linux-aarch64 }
           - { os: windows-latest, name: openmic-windows-x86_64 }
-          - { os: macos-15, name: openmic-macos-aarch64 }
+          - { os: macos-26, name: openmic-macos-aarch64 }
           - { os: macos-15-intel, name: openmic-macos-x86_64 }
     runs-on: ${{ matrix.os }}
     defaults:
@@ -94,7 +94,14 @@ jobs:
             }
           }
 
+      - name: Keep the app opening on older systems than this one (Mac with Apple chip)
+        if: matrix.os == 'macos-26'
+        run: echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
+
       - run: cargo build --release
+
+      - if: matrix.os == 'macos-26'
+        run: otool -l target/release/openmic | grep -E 'minos 11\.0$'
 
       - run: cargo clippy --release --all-targets -- -D warnings
 
