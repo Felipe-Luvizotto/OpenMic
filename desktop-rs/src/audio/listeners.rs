@@ -88,12 +88,15 @@ mod linux {
 #[cfg(windows)]
 pub fn listeners(microphone: &str) -> Option<Vec<Listener>> {
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
-    // Safety: paired, on a thread that uses nothing else of COM.
+    // Safety: undone only if done here.
     unsafe {
-        CoInitializeEx(None, COINIT_MULTITHREADED).ok().ok()?;
-        let found = windows_sessions(microphone).ok();
-        CoUninitialize();
-        found
+        // Refused where someone already chose the other mode, which works too.
+        let started = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let found = windows_sessions(microphone);
+        if started {
+            CoUninitialize();
+        }
+        found.inspect_err(|error| eprintln!("Could not see who is listening: {error}")).ok()
     }
 }
 
