@@ -291,12 +291,12 @@ def allow_this_source(phone: Phone, label) -> None:
 
 
 def update_from_inside(phone: Phone, screenshot) -> None:
-    """Taps the app's own button and answers whatever Android asks."""
+    """Taps the app's own button, which finds the update and starts it, and answers whatever Android asks."""
     old, new = installed_version(), (UPDATES / "version.txt").read_text().strip()
     assert old != new, "nothing to update to"
     # Its notification would cover part of the screen.
     adb("shell", "am", "force-stop", "com.google.android.deskclock")
-    phone.tap("^Update OpenMic$")
+    phone.tap("^Check for updates$")
     asked = []
     deadline = time.monotonic() + 180
     while installed_version() != new:
@@ -436,14 +436,20 @@ def main() -> None:
         screenshot("end")
 
         log("Updating the phone app from inside")
-        # Only now: the app found nothing when it opened, and must look again.
-        serve_updates()
         phone.tap("^Disconnect$")
+        phone.tap("^Check for updates$")
+        phone.wait_text("Could not check. You have version 2")
+        screenshot("no-answer")
+        serve_updates()
         update_from_inside(phone, screenshot)
         time.sleep(3)
         adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
         phone.wait_text("Microphone off")
-        assert not any("Update OpenMic" in text for text in phone.texts()), "still offers the update"
+        phone.wait_text("You have the latest version .3.")
+        phone.tap("^Check for updates$")
+        time.sleep(3)
+        phone.wait_text("You have the latest version .3.")
+        screenshot("latest")
         phone.tap("Type the address instead")
         phone.submit(0, "10.0.2.2")
         phone.wait_text("On air")  # without pairing or asking anything again

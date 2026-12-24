@@ -30,7 +30,9 @@ class ConnectionBody extends StatelessWidget {
     required this.onMicVolume,
     required this.onMicVolumeEnd,
     required this.onBitrateChanged,
+    this.updateReady = false,
     this.updateLabel,
+    this.versionNote,
     this.onUpdate,
   });
 
@@ -51,10 +53,16 @@ class ConnectionBody extends StatelessWidget {
   final ValueChanged<int> onMicVolumeEnd;
   final ValueChanged<int> onBitrateChanged;
 
-  /// Set when there is a newer version.
+  /// Whether there is a newer version, which makes the button stand out.
+  final bool updateReady;
+
+  /// What the update button says; null hides it.
   final String? updateLabel;
 
-  /// Null while it is being downloaded or installed.
+  /// The installed version, and whether it is the latest.
+  final String? versionNote;
+
+  /// Null while checking, downloading or installing.
   final VoidCallback? onUpdate;
 
   bool get _canConnect =>
@@ -94,14 +102,7 @@ class ConnectionBody extends StatelessWidget {
               _micVolume(),
             ],
             if (_canConnect) ...<Widget>[
-              if (updateLabel != null) ...<Widget>[
-                const SizedBox(height: 20),
-                FilledButton.tonalIcon(
-                  onPressed: onUpdate,
-                  icon: const Icon(Icons.system_update),
-                  label: Text(updateLabel!),
-                ),
-              ],
+              if (updateLabel != null) ..._update(context),
               const SizedBox(height: 28),
               ..._computers(context),
               const SizedBox(height: 8),
@@ -115,6 +116,27 @@ class ConnectionBody extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  List<Widget> _update(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    const Icon icon = Icon(Icons.system_update);
+    final Text label = Text(updateLabel!);
+    return <Widget>[
+      const SizedBox(height: 20),
+      if (updateReady)
+        FilledButton.tonalIcon(onPressed: onUpdate, icon: icon, label: label)
+      else
+        OutlinedButton.icon(onPressed: onUpdate, icon: icon, label: label),
+      if (versionNote != null) ...<Widget>[
+        const SizedBox(height: 4),
+        Text(
+          versionNote!,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        ),
+      ],
+    ];
   }
 
   Widget _micVolume() =>
