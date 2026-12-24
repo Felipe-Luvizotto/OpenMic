@@ -15,7 +15,9 @@ void main() {
     String? error,
     bool muted = false,
     Iterable<BonsoirService> devices = const <BonsoirService>[],
+    bool updateReady = true,
     String? updateLabel,
+    String? versionNote,
     bool updating = false,
   }) async {
     final List<String> events = <String>[];
@@ -38,7 +40,9 @@ void main() {
           onMicVolume: (int value) => events.add('volume $value'),
           onMicVolumeEnd: (int value) => events.add('save $value'),
           onBitrateChanged: (int value) => events.add('$value'),
+          updateReady: updateReady,
           updateLabel: updateLabel,
+          versionNote: versionNote,
           onUpdate: updating ? null : () => events.add('update'),
         ),
       ),
@@ -114,6 +118,21 @@ void main() {
 
     await show(tester, ConnectionStatus.streaming, updateLabel: 'Update');
     expect(find.text('Update'), findsNothing);
+  });
+
+  testWidgets('the latest version still offers to check, and says it is the latest', (WidgetTester tester) async {
+    final String latest = Strings.tr('update_none', <String, Object?>{'version': 103});
+    final List<String> events = await show(
+      tester,
+      ConnectionStatus.disconnected,
+      updateReady: false,
+      updateLabel: Strings.tr('update_check'),
+      versionNote: latest,
+    );
+    expect(latest, contains('103'));
+    expect(find.text(latest), findsOneWidget);
+    await tester.tap(find.text(Strings.tr('update_check')));
+    expect(events, <String>['update']);
   });
 
   testWidgets('an error says why and still offers to connect', (WidgetTester tester) async {

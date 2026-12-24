@@ -4,8 +4,6 @@ import 'dart:io';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'native/platform_hooks.dart';
-
 /// Another address can be given when building, to test updating.
 const String _releaseUrl = String.fromEnvironment(
   'OPENMIC_UPDATES',
@@ -23,20 +21,20 @@ bool isNewer(String published, int? installed) {
   return latest != null && installed != null && installed > 1 && latest > installed;
 }
 
-/// Asks GitHub for the latest build number. Quietly false when offline.
-Future<bool> updateAvailable() async {
-  if (!Platform.isAndroid) return false;
+/// Asks GitHub whether there is something newer than build [installed]. Null
+/// when there was no answer, as when offline.
+Future<bool?> updateAvailable(int installed, {String url = '$_releaseUrl/version.txt'}) async {
   final HttpClient client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
   try {
-    final HttpClientRequest request = await client.getUrl(Uri.parse('$_releaseUrl/version.txt'));
+    final HttpClientRequest request = await client.getUrl(Uri.parse(url));
     final HttpClientResponse response = await request.close();
-    if (response.statusCode != HttpStatus.ok) return false;
-    final String body = await response.transform(utf8.decoder).join();
-    return isNewer(body, await appVersionCode());
+    if (response.statusCode != HttpStatus.ok) return null;
+    final String body = await response.timeout(const Duration(seconds: 10)).transform(utf8.decoder).join();
+    return int.tryParse(body.trim()) == null ? null : isNewer(body, installed);
   } on Exception {
-    return false;
+    return null;
   } finally {
-    client.close();
+    client.close(force: true);
   }
 }
 

@@ -78,7 +78,7 @@ On Android:
 
 After installing, you can take that permission back from the browser: OpenMic keeps working. Reading this on the phone? [Download it directly](../../releases/download/android-latest/OpenMic.apk).
 
-**Updates** come from inside the app: when there is a new version, an "Update OpenMic" button appears; tap it and the app downloads and installs it over itself. The first time, Android asks you to allow it. The app closes when it finishes: open it again, everything is as you left it. Checking for and downloading updates is the only time the app contacts the internet.
+**Updates** come from inside the app: below the microphone it says whether you have the latest version, and "Check for updates" looks right away. When there is a new one, the button becomes "Update OpenMic"; tap it and the app downloads and installs it over itself. The first time, Android asks you to allow it. The app closes when it finishes: open it again, everything is as you left it. Checking for and downloading updates is the only time the app contacts the internet.
 
 While streaming, the Android app shows a persistent "OpenMic ativo" notification. This isn't optional — it runs a foreground service so Android doesn't suspend microphone capture when you lock your screen or switch apps. It goes away when you disconnect.
 
@@ -203,7 +203,7 @@ No Android:
 
 Depois de instalar, você pode tirar essa permissão do navegador: o OpenMic continua funcionando. Está lendo isto no celular? [Baixe direto](../../releases/download/android-latest/OpenMic.apk).
 
-As **atualizações** vêm de dentro do app: quando sai versão nova, aparece o botão "Atualizar o OpenMic"; toque nele e o app baixa e instala por cima dele mesmo. Na primeira vez, o Android pede sua permissão. O app fecha quando termina: abra de novo, e está tudo como você deixou. Buscar e baixar atualizações é a única vez que o app acessa a internet.
+As **atualizações** vêm de dentro do app: embaixo do microfone ele diz se você está na última versão, e o "Buscar atualização" procura na hora. Quando sai versão nova, o botão vira "Atualizar o OpenMic"; toque nele e o app baixa e instala por cima dele mesmo. Na primeira vez, o Android pede sua permissão. O app fecha quando termina: abra de novo, e está tudo como você deixou. Buscar e baixar atualizações é a única vez que o app acessa a internet.
 
 Enquanto transmite, o app Android mostra uma notificação persistente "OpenMic ativo". Isso não é opcional — ela roda um serviço em foreground pra o Android não suspender a captura do microfone quando você trava a tela ou troca de app. Some quando você desconecta.
 

@@ -79,6 +79,11 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   // What the update button says; null when there is nothing newer.
   String? _updateLabel;
   bool _updating = false;
+  // This build's number; null where the app doesn't update itself.
+  int? _version;
+  // What the last check found, as the name of its text.
+  String _versionNote = 'version';
+  bool _checking = false;
   Timer? _updateTimer;
   late final AppLifecycleListener _lifecycle;
   bool _updateFailed = false;
@@ -118,14 +123,34 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
 
   /// Asked again later, as the network may not be up when the app opens, and
   /// the app may stay open for days. Never during a call.
-  Future<void> _checkForUpdate() async {
+  ///
+  /// [byHand] is for the button: it says so when there was no answer, and
+  /// goes on to update at once.
+  Future<void> _checkForUpdate({bool byHand = false}) async {
     final bool idle = _status == ConnectionStatus.disconnected || _status == ConnectionStatus.error;
     if (_updateLabel != null || !idle) return;
-    final bool available = await updateAvailable();
-    if (!mounted || !available || _updateLabel != null) return;
-    setState(() => _updateLabel = Strings.tr('update_available'));
-    final bool interrupted = await takeInterruptedUpdate();
-    if (mounted && interrupted && !_updating && _status == ConnectionStatus.disconnected) await _update();
+    final int? version = await appVersionCode();
+    // Whoever built number 1 themselves gets no updates.
+    if (!mounted || version == null || version <= 1) return;
+    setState(() {
+      _version = version;
+      if (byHand) _checking = true;
+    });
+    final bool? available = await updateAvailable(version);
+    if (!mounted) return;
+    setState(() {
+      if (byHand) _checking = false;
+      _versionNote = switch (available) {
+        true => 'version',
+        false => 'update_none',
+        null => byHand ? 'update_no_answer' : 'version',
+      };
+      if (available == true) _updateLabel ??= Strings.tr('update_available');
+    });
+    if (available != true) return;
+    final bool goOn = await takeInterruptedUpdate() || byHand;
+    final bool stillIdle = _status == ConnectionStatus.disconnected || _status == ConnectionStatus.error;
+    if (mounted && goOn && !_updating && !_updateFailed && stillIdle) await _update();
   }
 
   Future<void> _update() async {
@@ -837,8 +862,16 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         onMicVolume: (int percent) => setState(() => _micVolume = percent),
         onMicVolumeEnd: _saveMicVolume,
         onBitrateChanged: _onBitrateChanged,
-        updateLabel: _updateLabel,
-        onUpdate: _updating ? null : _update,
+        updateReady: _updateLabel != null,
+        updateLabel: _updateLabel ??
+            (_version == null ? null : Strings.tr(_checking ? 'update_checking' : 'update_check')),
+        versionNote:
+            _version == null ? null : Strings.tr(_versionNote, <String, Object?>{'version': _version}),
+        onUpdate: _updating || _checking
+            ? null
+            : _updateLabel != null
+                ? _update
+                : () => _checkForUpdate(byHand: true),
       ),
     );
   }

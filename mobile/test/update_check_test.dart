@@ -29,6 +29,22 @@ void main() {
     expect(await takeInterruptedUpdate(), isFalse);
   });
 
+  test('knows the latest version from no answer', () async {
+    final HttpServer server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((HttpRequest request) {
+      if (request.uri.path == '/missing') request.response.statusCode = HttpStatus.notFound;
+      request.response.write(request.uri.path == '/page' ? '<html>' : '103\n');
+      request.response.close();
+    });
+    final String address = 'http://127.0.0.1:${server.port}';
+    expect(await updateAvailable(102, url: '$address/version.txt'), isTrue);
+    expect(await updateAvailable(103, url: '$address/version.txt'), isFalse);
+    expect(await updateAvailable(102, url: '$address/page'), isNull);
+    expect(await updateAvailable(102, url: '$address/missing'), isNull);
+    await server.close(force: true);
+    expect(await updateAvailable(102, url: '$address/version.txt'), isNull);
+  });
+
   group('downloading', () {
     late HttpServer server;
     late Directory folder;
