@@ -204,7 +204,8 @@ impl App {
         window.set_volume(self.settings.gain_percent as i32);
         window.set_denoise(self.settings.noise_suppression);
         window.set_voice_only(self.settings.voice_only);
-        window.set_can_share(audio::CAN_SHARE);
+        window.set_can_share(audio::can_share());
+        window.set_on_mac(cfg!(target_os = "macos"));
         window.set_speakers_too(self.settings.speakers_too);
         window.set_autostart(system::is_enabled());
         window.set_port(self.settings.port.into());
@@ -383,7 +384,7 @@ impl App {
             let feed = running.server.feed();
             let on_lost = |error: String| later(move |app| app.sharing_failed(&error));
             state = SHARE_UNSUPPORTED;
-            if audio::CAN_SHARE {
+            if audio::can_share() {
                 match Speaker::start(self.settings.speakers_too, move |packet| feed.send(packet), on_lost) {
                     Ok(speaker) => {
                         self.speaker = Some(speaker);
@@ -520,7 +521,7 @@ impl App {
         if self.settings.active && self.running.is_none() && !self.cable_missing {
             self.turn_on();
         }
-        if audio::CAN_SHARE && self.phone_listens && self.speaker.as_ref().is_none_or(Speaker::is_outdated) {
+        if audio::can_share() && self.phone_listens && self.speaker.as_ref().is_none_or(Speaker::is_outdated) {
             self.share_sound();
         }
         // WiFi often comes up after this app does, or changes address later.

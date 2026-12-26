@@ -233,8 +233,16 @@ mod startup {
         home().join("Library/LaunchAgents/dev.openmic.desktop.plist")
     }
 
-    /// The installer makes the entry in Applications.
+    /// The installer makes the entry in Applications. Older ones didn't say
+    /// what recording the computer's sound is for, and macOS then refuses it.
     pub fn install_launcher() -> std::io::Result<()> {
+        let path = home().join("Applications/OpenMic.app/Contents/Info.plist");
+        let Ok(old) = std::fs::read_to_string(&path) else { return Ok(()) };
+        let key = "<key>NSAudioCaptureUsageDescription</key>";
+        let ours = include_str!("../packaging/Info.plist");
+        if let (false, Some(line)) = (old.contains(key), ours.lines().find(|line| line.starts_with(key))) {
+            std::fs::write(path, old.replacen("</dict>", &format!("{line}\n</dict>"), 1))?;
+        }
         Ok(())
     }
 

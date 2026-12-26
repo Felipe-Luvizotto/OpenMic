@@ -65,6 +65,7 @@ mac_bundle() {
 <key>CFBundleIconFile</key><string>openmic.png</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSAudioCaptureUsageDescription</key><string>Plays this computer's sound on your phone, when you ask for it there.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Receives the microphone audio from your phone.</string>
 </dict></plist>
 PLIST

@@ -63,6 +63,11 @@ On Linux the desktop makes a silent playback device, `OpenMicPhone`, the default
 the phone listens, and records from it. With "Play on this computer too", it records what the
 usual device plays instead.
 
+Windows and macOS can record every program except OpenMic itself, before the volume of the
+speakers: Windows by "process loopback", with the speakers muted meanwhile, and macOS by a
+"process tap", which keeps the other programs silent by itself. Both only hand over sound while
+something plays, so the desktop fills in the silence.
+
 ## Ordering, loss and jitter
 
 Both audio packet types carry a 32-bit sequence number, and the desktop plays frames out

@@ -295,7 +295,9 @@ impl Drop for Monitor {
 }
 
 /// Whether this system can send its own sound to the phone.
-pub const CAN_SHARE: bool = true;
+pub fn can_share() -> bool {
+    true
+}
 
 /// Speakers that make no sound, in use while the phone plays it instead.
 struct PhoneSpeakers {

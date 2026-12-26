@@ -785,6 +785,12 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         // Using the microphone of Bluetooth headphones puts them in call
         // mode, where music sounds like a phone line.
         androidConfig: AndroidRecordConfig(manageBluetooth: _listen == ListenState.off),
+        iosConfig: _listen == ListenState.off
+            ? const IosRecordConfig()
+            : const IosRecordConfig(categoryOptions: <IosAudioCategoryOption>[
+                IosAudioCategoryOption.defaultToSpeaker,
+                IosAudioCategoryOption.allowBluetoothA2DP,
+              ]),
       ),
     );
 
@@ -1025,7 +1031,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         muted: _muted,
         onMute: () => setState(() => _muted = !_muted),
         onStop: _disconnectByUser,
-        listen: Platform.isAndroid ? _listen : null,
+        listen: _listen,
         onListen: _onListen,
         micVolume: _micVolume,
         onMicVolume: (int percent) => setState(() => _micVolume = percent),

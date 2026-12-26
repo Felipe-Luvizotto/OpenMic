@@ -33,6 +33,12 @@ fn choose(names: &[String]) -> Option<(usize, &'static str)> {
     })
 }
 
+/// Whether what plays there comes out of a microphone.
+#[cfg(windows)]
+pub(super) fn is_cable(name: &str) -> bool {
+    choose(&[name.to_owned()]).is_some()
+}
+
 pub struct Output {
     _stream: cpal::Stream,
     /// The device to pick in other apps.
@@ -129,27 +135,6 @@ impl Monitor {
 impl Drop for Monitor {
     fn drop(&mut self) {
         self.bridge.set_echo(false);
-    }
-}
-
-/// Only on Linux so far.
-pub const CAN_SHARE: bool = false;
-
-pub fn clean_up() {}
-
-pub struct Speaker;
-
-impl Speaker {
-    pub fn start(
-        _speakers_too: bool,
-        _send: impl Fn(&[u8]) + Send + 'static,
-        _on_lost: impl FnOnce(String) + Send + 'static,
-    ) -> Result<Self, String> {
-        Err("not on this system yet".into())
-    }
-
-    pub fn is_outdated(&self) -> bool {
-        false
     }
 }
 

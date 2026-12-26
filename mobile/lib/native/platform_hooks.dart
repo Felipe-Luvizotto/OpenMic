@@ -2,7 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-/// Android-only native helpers. See MainActivity.kt for what each side does.
+/// Native helpers. All but the speaker's are only for Android: see
+/// MainActivity.kt for what each does, and AppDelegate.swift for the iPhone.
 const MethodChannel _nativeChannel = MethodChannel('dev.openmic/wifi_lock');
 
 /// Keeps the WiFi radio at full power (WIFI_MODE_FULL_HIGH_PERF) while
@@ -59,7 +60,15 @@ Future<int?> writeSpeaker(Uint8List pcm) async {
   }
 }
 
-Future<void> stopSpeaker() => _invoke('stopSpeaker');
+Future<void> stopSpeaker() async {
+  try {
+    await _nativeChannel.invokeMethod<void>('stopSpeaker');
+  } on PlatformException {
+    // Nothing was playing.
+  } on MissingPluginException {
+    // Not on a phone (e.g. tests).
+  }
+}
 
 /// This build's number, as given to `flutter build --build-number`.
 Future<int?> appVersionCode() async {

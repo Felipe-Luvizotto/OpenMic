@@ -101,11 +101,16 @@ jobs:
       - run: cargo build --release
 
       - if: matrix.os == 'macos-26'
-        run: otool -l target/release/openmic | grep -E 'minos 11\.0$'
+        run: |
+          otool -l target/release/openmic | grep -E 'minos 11\.0$'
+          # Named by the program itself, these would keep it from opening
+          # before macOS 14.2, which brought them.
+          if nm -u target/release/openmic | grep ProcessTap; then exit 1; fi
+          otool -s __TEXT __info_plist target/release/openmic | grep -q __info_plist
 
       - run: cargo clippy --release --all-targets -- -D warnings
 
-      - run: cargo test --release
+      - run: cargo test --release -- --nocapture
         env:
           OPENMIC_TEST_CABLE: "1"
 
