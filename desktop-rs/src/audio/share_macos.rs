@@ -5,7 +5,15 @@ use crate::audio::flow::{Flow, Resampler};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::AnyThread;
-use objc2_core_audio::*;
+use objc2_core_audio::{
+    kAudioAggregateDeviceIsPrivateKey, kAudioAggregateDeviceNameKey, kAudioAggregateDeviceTapAutoStartKey,
+    kAudioAggregateDeviceTapListKey, kAudioAggregateDeviceUIDKey, kAudioHardwarePropertyTranslatePIDToProcessObject,
+    kAudioObjectPropertyElementMain, kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject,
+    kAudioSubTapDriftCompensationKey, kAudioSubTapUIDKey, kAudioTapPropertyFormat, AudioDeviceCreateIOProcID,
+    AudioDeviceDestroyIOProcID, AudioDeviceIOProcID, AudioDeviceStart, AudioDeviceStop,
+    AudioHardwareCreateAggregateDevice, AudioHardwareDestroyAggregateDevice, AudioObjectGetPropertyData,
+    AudioObjectID, AudioObjectPropertyAddress, CATapDescription, CATapMuteBehavior,
+};
 use objc2_core_audio_types::{AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp};
 use objc2_core_foundation::CFDictionary;
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
@@ -21,14 +29,24 @@ type DestroyTap = unsafe extern "C-unwind" fn(AudioObjectID) -> i32;
 /// opening before macOS 14.2.
 fn tap_functions() -> Option<(CreateTap, DestroyTap)> {
     AnyClass::get(c"CATapDescription")?;
-    let program = libloading::os::unix::Library::this();
-    // Safety: these are the declarations in AudioHardwareTapping.h.
+    // Safety: a part of the system that is always there, with the
+    // declarations in AudioHardwareTapping.h.
     unsafe {
-        Some((
-            *program.get(b"AudioHardwareCreateProcessTap\0").ok()?,
-            *program.get(b"AudioHardwareDestroyProcessTap\0").ok()?,
-        ))
+        let library = libloading::Library::new("/System/Library/Frameworks/CoreAudio.framework/CoreAudio").ok()?;
+        let functions = (
+            *library.get(b"AudioHardwareCreateProcessTap\0").ok()?,
+            *library.get(b"AudioHardwareDestroyProcessTap\0").ok()?,
+        );
+        std::mem::forget(library); // the functions stay in use
+        Some(functions)
     }
+}
+
+/// cpal names this function too, for a kind of recording that isn't used
+/// here. Taking its place keeps the program opening before macOS 14.2.
+#[no_mangle]
+extern "C-unwind" fn AudioHardwareDestroyProcessTap(_tap: AudioObjectID) -> i32 {
+    0
 }
 
 pub fn can_share() -> bool {
