@@ -111,8 +111,22 @@ pub(super) mod tests {
         2.0 * (sin * sin + cos * cos).sqrt() / samples.len().max(1) as f32
     }
 
-    /// 20 s of a tone, played by a program of the system.
-    pub fn other_program() -> std::process::Child {
+    /// A program of the system playing a tone, for as long as this exists.
+    struct Player {
+        child: std::process::Child,
+        wave: std::path::PathBuf,
+    }
+
+    impl Drop for Player {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.wave);
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+            std::thread::sleep(Duration::from_secs(1)); // to notice the file is gone
+        }
+    }
+
+    fn other_program() -> Player {
         let data: Vec<u8> = (0..48_000 * 20)
             .flat_map(|n| (((TAU * OTHERS_HZ * (n % 48_000) as f32 / 48_000.0).sin() * 9000.0) as i16).to_le_bytes())
             .collect();
@@ -131,14 +145,17 @@ pub(super) mod tests {
             // program but whatever it opened.
             let mut command = Command::new("cmd");
             command.args(["/c", "start", "/b", "powershell", "-NoProfile", "-Command"]);
-            command.arg(format!("(New-Object Media.SoundPlayer '{}').PlaySync()", path.display()));
+            let file = path.display();
+            command.arg(format!(
+                "(New-Object Media.SoundPlayer '{file}').PlayLooping(); while (Test-Path '{file}') {{ Start-Sleep -m 100 }}"
+            ));
             command
         } else {
             let mut command = Command::new("afplay");
             command.arg(&path);
             command
         };
-        command.stdout(Stdio::null()).spawn().unwrap()
+        Player { child: command.stdout(Stdio::null()).spawn().unwrap(), wave: path }
     }
 
     /// Our own sound, which must stay out.
@@ -170,7 +187,7 @@ pub(super) mod tests {
     /// How loud other programs and this one are in what the phone would get.
     pub fn heard(seconds: u64) -> (f32, f32) {
         let _ours = own_sound();
-        let mut player = other_program();
+        let _player = other_program();
         let (sender, packets) = channel();
         let speaker = Speaker::start(
             true,
@@ -201,8 +218,6 @@ pub(super) mod tests {
             }
         }
         drop(speaker);
-        let _ = player.kill();
-        let _ = player.wait();
         best
     }
 
