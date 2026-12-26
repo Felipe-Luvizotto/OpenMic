@@ -127,8 +127,10 @@ pub(super) mod tests {
         let path = std::env::temp_dir().join(format!("openmic-tone-{:?}.wav", std::thread::current().id()));
         std::fs::write(&path, wave).unwrap();
         let mut command = if cfg!(windows) {
-            let mut command = Command::new("powershell");
-            command.args(["-NoProfile", "-Command"]);
+            // Through one that ends at once: Windows leaves out not only this
+            // program but whatever it opened.
+            let mut command = Command::new("cmd");
+            command.args(["/c", "start", "/b", "powershell", "-NoProfile", "-Command"]);
             command.arg(format!("(New-Object Media.SoundPlayer '{}').PlaySync()", path.display()));
             command
         } else {
@@ -199,7 +201,6 @@ pub(super) mod tests {
             }
         }
         drop(speaker);
-        eprintln!("the player: {:?}", player.try_wait());
         let _ = player.kill();
         let _ = player.wait();
         best

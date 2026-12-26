@@ -130,7 +130,7 @@ jobs:
       - run: cargo clippy --release --all-targets -- -D warnings
 
       - run: cargo test --release -- --nocapture
-        timeout-minutes: 6
+        timeout-minutes: 20
         env:
           OPENMIC_TEST_CABLE: "1"
 

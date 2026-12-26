@@ -1,4 +1,4 @@
-//! Records every program but this one, before the volume of the speakers:
+//! Records every program but this one and those it opened, before the volume of the speakers:
 //! they can then be muted while the phone plays instead.
 
 use crate::audio::flow::Flow;
