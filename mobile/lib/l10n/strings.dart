@@ -93,6 +93,14 @@ class Strings {
       'update_downloading': 'Downloading... {percent}%',
       'update_installing': 'Installing. Open OpenMic again when it closes.',
       'update_failed': 'It did not work. Download with the browser',
+      'permission_title': 'Updates from inside the app',
+      'permission_why': 'When there is a new version, OpenMic itself downloads and installs it, so you never '
+          'have to look for the file again. For that, Android needs you to allow OpenMic to install apps.',
+      'permission_only': 'It is only for that: OpenMic installs nothing but its own updates, and only after you '
+          'tap the update button. On the next screen, turn on “Allow from this source”.',
+      'permission_open_source': 'OpenMic is open source. If in doubt, anyone can check everything it does.',
+      'permission_see_code': 'See the code on GitHub',
+      'permission_later': 'Not now',
       'reconnecting_attempt': 'Attempt {attempt}/{max}',
       'unpair_menu': 'Unpair this device',
       'unpair_title': 'Unpair',
@@ -150,6 +158,14 @@ class Strings {
       'update_downloading': 'Baixando... {percent}%',
       'update_installing': 'Instalando. Quando fechar, abra de novo.',
       'update_failed': 'Não deu certo. Baixar pelo navegador',
+      'permission_title': 'Atualizações por dentro do app',
+      'permission_why': 'Quando sai uma versão nova, é o próprio OpenMic que baixa e instala, e você não precisa '
+          'procurar o arquivo de novo. Para isso, o Android precisa que você permita que o OpenMic instale apps.',
+      'permission_only': 'É só para isso: o OpenMic não instala nada além das próprias atualizações, e só depois '
+          'que você toca no botão de atualizar. Na próxima tela, ligue “Permitir desta fonte”.',
+      'permission_open_source': 'O OpenMic tem o código aberto. Na dúvida, qualquer pessoa pode conferir tudo o que ele faz.',
+      'permission_see_code': 'Ver o código no GitHub',
+      'permission_later': 'Agora não',
       'reconnecting_attempt': 'Tentativa {attempt}/{max}',
       'unpair_menu': 'Desemparelhar dispositivo',
       'unpair_title': 'Desemparelhar',

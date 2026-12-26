@@ -73,6 +73,29 @@ Future<int?> appVersionCode() async {
   }
 }
 
+/// Whether Android already lets this app install its own updates.
+Future<bool> canInstallUpdates() async {
+  if (!Platform.isAndroid) return false;
+  try {
+    return await _nativeChannel.invokeMethod<bool>('canInstallUpdates') ?? false;
+  } on PlatformException {
+    return false;
+  } on MissingPluginException {
+    return false;
+  }
+}
+
+/// Opens the screen where that is allowed. False if this phone has none; it
+/// then asks by itself when installing.
+Future<bool> openInstallPermission() async {
+  try {
+    await _nativeChannel.invokeMethod<void>('openInstallPermission');
+    return true;
+  } on PlatformException {
+    return false;
+  }
+}
+
 /// Hands the APK at [path] to Android, which closes this app to replace it.
 /// [onFailure] is called later if that doesn't happen after all.
 Future<void> installUpdate(String path, void Function() onFailure) {

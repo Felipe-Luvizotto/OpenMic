@@ -17,6 +17,12 @@ void main() {
     expect(isNewer('<html>', 41), isFalse);
   });
 
+  test('the permission is explained by itself only once', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    expect(await takeFirstExplanation(), isTrue);
+    expect(await takeFirstExplanation(), isFalse);
+  });
+
   test('an interrupted update goes on once, and only if recent', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     expect(await takeInterruptedUpdate(), isFalse);

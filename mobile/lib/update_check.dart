@@ -10,6 +10,9 @@ const String _releaseUrl = String.fromEnvironment(
   defaultValue: 'https://github.com/Felipe-Luvizotto/OpenMic/releases/download/android-latest',
 );
 
+/// Where anyone can read what this app does.
+const String sourceUrl = 'https://github.com/Felipe-Luvizotto/OpenMic';
+
 const String apkUrl = '$_releaseUrl/OpenMic.apk';
 
 /// Whether the published build number in [published] is newer than [installed].
@@ -39,6 +42,17 @@ Future<bool?> updateAvailable(int installed, {String url = '$_releaseUrl/version
 }
 
 const String _startedKey = 'update_started';
+
+const String _explainedKey = 'install_explained';
+
+/// Whether the permission to install updates still has to be explained. True
+/// only once: whoever said "not now" is asked again when updating.
+Future<bool> takeFirstExplanation() async {
+  final SharedPreferences prefs = await SharedPreferences.getInstance();
+  if (prefs.getBool(_explainedKey) ?? false) return false;
+  await prefs.setBool(_explainedKey, true);
+  return true;
+}
 
 /// Android may close the app when the person allows it to install updates.
 /// Remembering that one had started lets the app go on where it was.

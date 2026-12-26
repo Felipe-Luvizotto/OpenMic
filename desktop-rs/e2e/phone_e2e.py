@@ -389,6 +389,8 @@ def update_from_inside(phone: Phone, screenshot) -> None:
     # Its notification would cover part of the screen.
     adb("shell", "am", "force-stop", "com.google.android.deskclock")
     phone.tap("^Check for updates$")
+    phone.wait_text("Updates from inside the app")
+    phone.tap("^OK$")
     asked = []
     deadline = time.monotonic() + 180
     while installed_version() != new:
@@ -450,6 +452,10 @@ def main() -> None:
         adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
         # Installed as a person would: nothing is allowed until asked.
         phone._tap(phone.wait_text("^Allow$", 120))
+        # Why it wants to install apps, before Android asks.
+        phone.wait_text("Updates from inside the app")
+        screenshot("why")
+        phone.tap("^Not now$")
         phone.wait_text("Microphone off")
         desktop.open()
         screenshot("start")

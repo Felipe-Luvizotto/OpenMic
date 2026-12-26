@@ -24,6 +24,7 @@ import '../storage/settings_store.dart';
 import '../update_check.dart';
 import 'connection_body.dart';
 import 'quality_selector.dart';
+import 'update_permission_dialog.dart';
 
 const String serviceType = '_openmic._udp';
 
@@ -95,6 +96,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   Timer? _updateTimer;
   late final AppLifecycleListener _lifecycle;
   bool _updateFailed = false;
+  // The person went to Android's settings to allow installing updates.
+  bool _awaitingPermission = false;
   bool _userInitiatedDisconnect = false;
   // Which connect attempt is current. One that was cancelled keeps waiting
   // for its reply in the background, and must not touch the next one.
@@ -126,7 +129,25 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     _initOpusEncoder();
     _checkForUpdate();
     _updateTimer = Timer.periodic(const Duration(minutes: 30), (_) => _checkForUpdate());
-    _lifecycle = AppLifecycleListener(onResume: _checkForUpdate);
+    _lifecycle = AppLifecycleListener(onResume: _onResume);
+    unawaited(_explainUpdatesOnce());
+  }
+
+  /// On the first opening, so that Android's question isn't a surprise later.
+  Future<void> _explainUpdatesOnce() async {
+    // Whoever built number 1 themselves gets no updates.
+    if ((await appVersionCode() ?? 0) <= 1 || await canInstallUpdates()) return;
+    if (!await takeFirstExplanation() || !mounted) return;
+    if (await _explainUpdates()) await openInstallPermission();
+  }
+
+  Future<bool> _explainUpdates() => explainUpdatePermission(context, onSeeCode: () => openUrl(sourceUrl));
+
+  Future<void> _onResume() async {
+    if (!_awaitingPermission) return _checkForUpdate();
+    _awaitingPermission = false;
+    if (await canInstallUpdates()) return _update();
+    await takeInterruptedUpdate(); // changed their mind
   }
 
   /// Asked again later, as the network may not be up when the app opens, and
@@ -163,6 +184,16 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
 
   Future<void> _update() async {
     if (_updateFailed) return openUrl(apkUrl);
+    if (!await canInstallUpdates()) {
+      if (!mounted || !await _explainUpdates()) return;
+      // Android may close the app when the switch is turned.
+      await rememberUpdateStarted();
+      if (await openInstallPermission()) {
+        _awaitingPermission = true;
+        return;
+      }
+    }
+    if (_updating) return;
     void show(String label) {
       if (mounted) setState(() => _updateLabel = label);
     }
