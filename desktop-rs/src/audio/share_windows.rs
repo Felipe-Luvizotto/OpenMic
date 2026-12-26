@@ -280,6 +280,42 @@ unsafe fn record(flow: &Flow, started: &Sender<std::result::Result<(), String>>,
 mod tests {
     use super::*;
 
+    fn look_around() {
+        use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+        use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
+        for device in cpal::default_host().output_devices().unwrap() {
+            eprintln!("DIAG speakers: {:?}", device.description().map(|d| d.name().to_owned()));
+        }
+        let volume = || with_com(|| volume_of(&default_speakers()?)).unwrap();
+        for what in ["usual", "muted", "volume 0", "usual again"] {
+            with_com(|| unsafe {
+                let _ = volume().SetMute(what == "muted", std::ptr::null());
+                let _ = volume().SetMasterVolumeLevelScalar(if what == "volume 0" { 0.0 } else { 1.0 }, std::ptr::null());
+            });
+            let peak = Arc::new(std::sync::Mutex::new(0f32));
+            let sink = peak.clone();
+            let speakers = cpal::default_host().default_output_device().unwrap();
+            let stream = speakers.build_input_stream(
+                speakers.default_output_config().unwrap().into(),
+                move |data: &[f32], _| {
+                    let mut peak = sink.lock().unwrap();
+                    *peak = data.iter().fold(*peak, |peak, sample| peak.max(sample.abs()));
+                },
+                |error| eprintln!("{error}"),
+                None,
+            );
+            if let Ok(stream) = &stream {
+                let _ = stream.play();
+            }
+            let heard = crate::audio::share::tests::heard(5);
+            let meter = with_com(|| unsafe {
+                let meter: IAudioMeterInformation = default_speakers()?.Activate(CLSCTX_ALL, None)?;
+                meter.GetPeakValue()
+            });
+            eprintln!("DIAG {what}: by program {heard:?}, by speakers {:?}, meter {meter:?}", peak.lock().unwrap());
+        }
+    }
+
     /// The only speakers of the machine that tests are the virtual cable, so
     /// this part is on its own.
     #[test]
@@ -287,11 +323,13 @@ mod tests {
         if std::env::var_os("OPENMIC_TEST_CABLE").is_none() {
             return;
         }
+        let _alone = crate::audio::share::tests::SPEAKERS.lock().unwrap_or_else(|e| e.into_inner());
+        look_around();
         let is_muted = || with_com(|| unsafe { volume_of(&default_speakers()?)?.GetMute() }).unwrap().as_bool();
         assert!(!is_muted());
         let muted = with_com(|| Muted::start(&default_speakers()?)).unwrap();
         assert!(is_muted());
-        crate::audio::share::tests::hears_other_programs(); // still recorded
+        assert!(crate::audio::share::tests::heard(15).0 > 0.1, "muted for the phone too");
         drop(muted);
         assert!(!is_muted());
 

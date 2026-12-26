@@ -3,7 +3,7 @@
 use super::flow::Flow;
 use super::SpeakerPackets;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "macos")]
@@ -18,23 +18,46 @@ pub use system::{can_share, clean_up};
 /// Sends what this computer plays, except OpenMic itself, to the phone.
 pub struct Speaker {
     stopping: Arc<AtomicBool>,
-    recording: system::Recording,
+    recording: Shared,
+}
+
+/// Empty until the system lets it start.
+type Shared = Arc<Mutex<Option<system::Recording>>>;
+
+fn lock(recording: &Shared) -> MutexGuard<'_, Option<system::Recording>> {
+    recording.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Speaker {
+    /// Doesn't wait: macOS first asks the person for permission.
     pub fn start(
         speakers_too: bool,
         send: impl Fn(&[u8]) + Send + 'static,
         on_lost: impl FnOnce(String) + Send + 'static,
     ) -> Result<Self, String> {
         let flow = Arc::new(Flow::new(Instant::now()));
-        let recording = system::Recording::start(flow.clone(), !speakers_too)?;
+        let recording = Shared::default();
         let mut packets = SpeakerPackets::new()?;
         let stopping = Arc::new(AtomicBool::new(false));
-        let stop = stopping.clone();
+        let (stop, started) = (stopping.clone(), recording.clone());
         std::thread::Builder::new()
             .name("openmic-speaker".into())
             .spawn(move || {
+                match system::Recording::start(flow.clone(), !speakers_too) {
+                    Err(error) => {
+                        if !stop.load(Relaxed) {
+                            on_lost(error);
+                        }
+                        return;
+                    }
+                    Ok(recording) => {
+                        let mut started = lock(&started);
+                        if stop.load(Relaxed) {
+                            return; // which ends the recording too
+                        }
+                        *started = Some(recording);
+                    }
+                }
                 while !stop.load(Relaxed) {
                     if let Some(error) = flow.take_error() {
                         return on_lost(error);
@@ -52,13 +75,16 @@ impl Speaker {
     /// Whether the sound now comes out of another device, such as headphones
     /// that were just connected.
     pub fn is_outdated(&self) -> bool {
-        self.recording.is_outdated()
+        lock(&self.recording).as_ref().is_some_and(system::Recording::is_outdated)
     }
 }
 
 impl Drop for Speaker {
     fn drop(&mut self) {
         self.stopping.store(true, Relaxed);
+        // Here, not in the thread: the program may be about to end, and the
+        // speakers have to be turned back on.
+        *lock(&self.recording) = None;
     }
 }
 
@@ -86,7 +112,7 @@ pub(super) mod tests {
     }
 
     /// 20 s of a tone, played by a program of the system.
-    fn other_program() -> std::process::Child {
+    pub fn other_program() -> std::process::Child {
         let data: Vec<u8> = (0..48_000 * 20)
             .flat_map(|n| (((TAU * OTHERS_HZ * (n % 48_000) as f32 / 48_000.0).sin() * 9000.0) as i16).to_le_bytes())
             .collect();
@@ -136,7 +162,11 @@ pub(super) mod tests {
         stream
     }
 
-    pub fn hears_other_programs() {
+    /// The tests share the speakers.
+    pub static SPEAKERS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// How loud other programs and this one are in what the phone would get.
+    pub fn heard(seconds: u64) -> (f32, f32) {
         let _ours = own_sound();
         let mut player = other_program();
         let (sender, packets) = channel();
@@ -151,8 +181,8 @@ pub(super) mod tests {
         let start = Instant::now();
         let mut decoder = Decoder::new().unwrap();
         let (mut heard, mut next, mut best) = (Vec::new(), 0, (0.0, 0.0));
-        while start.elapsed() < Duration::from_secs(15) {
-            let Ok((_, packet)) = packets.recv_timeout(Duration::from_secs(2)) else { panic!("no packets") };
+        while start.elapsed() < Duration::from_secs(seconds) {
+            let Ok((_, packet)) = packets.recv_timeout(Duration::from_secs(10)) else { panic!("no packets") };
             let sequence = u32::from_be_bytes(packet[1..5].try_into().unwrap());
             if sequence != next {
                 continue; // the second copy
@@ -169,10 +199,10 @@ pub(super) mod tests {
             }
         }
         drop(speaker);
+        eprintln!("the player: {:?}", player.try_wait());
         let _ = player.kill();
         let _ = player.wait();
-        assert!(best.0 > 0.1, "the other program was not heard");
-        assert!(best.1 < 0.01, "this program heard itself");
+        best
     }
 
     #[test]
@@ -180,7 +210,10 @@ pub(super) mod tests {
         if std::env::var_os("OPENMIC_TEST_CABLE").is_none() {
             return eprintln!("skipped: set OPENMIC_TEST_CABLE with a virtual cable installed");
         }
+        let _alone = SPEAKERS.lock().unwrap_or_else(|e| e.into_inner());
         assert!(can_share());
-        hears_other_programs();
+        let (others, ours) = heard(15);
+        assert!(others > 0.1, "the other program was not heard: {others}");
+        assert!(ours < 0.01, "this program heard itself: {ours}");
     }
 }

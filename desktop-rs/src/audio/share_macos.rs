@@ -119,7 +119,12 @@ pub struct Recording {
     state: *mut State,
 }
 
+// Safety: whoever owns it is its only user, and the system's functions work
+// from any thread.
+unsafe impl Send for Recording {}
+
 impl Recording {
+    /// Waits until the person has answered macOS's question.
     pub fn start(flow: Arc<Flow>, phone_only: bool) -> Result<Self, String> {
         let (create, destroy) = tap_functions().ok_or("needs macOS 14.2 or newer")?;
         // Safety: as documented for each function; the state outlives the
