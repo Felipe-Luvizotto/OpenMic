@@ -86,6 +86,7 @@ iOS isn't distributed yet: signing and TestFlight need a paid Apple Developer ac
 
 ## While you're connected
 
+- **Listen to the computer on the phone** (computers with Linux and Android phones, for now): turn on "Listen to the computer" on the phone and everything the computer plays comes out there instead, or on the headphones connected to it, together with the microphone or with it muted. To hear it on both, turn on "Play on this computer too" on the computer. Use headphones, or people on a call hear an echo. There is a short delay, and Bluetooth headphones add their own.
 - **Hear yourself**: click "Test microphone" on the computer to hear exactly what others would. Use headphones, or the phone picks up its own sound and echoes.
 - **Audio quality**: the phone offers 16, 24 and 48 kbps (default), which is still very little for WiFi. Lower survives a congested network. Your choice is remembered.
 - **Who is listening**: the desktop app says which program is using the microphone, and warns when your call app is on a different one.
@@ -211,6 +212,7 @@ O iOS ainda não é distribuído: assinar e publicar no TestFlight exige conta p
 
 ## Enquanto estiver conectado
 
+- **Ouça o PC no celular** (por enquanto, computadores com Linux e celulares Android): ligue "Ouvir o som do PC" no celular, e tudo o que toca no computador passa a sair nele, ou no fone ligado a ele, junto com o microfone ou com ele no mudo. Para ouvir nos dois, ligue "Tocar também neste PC" no computador. Use fone, senão quem está na chamada ouve eco. Existe um pequeno atraso, e fones Bluetooth somam o deles.
 - **Ouça a si mesmo**: clique em "Testar microfone" no computador para ouvir exatamente o que os outros ouviriam. Use fone, senão o celular capta o próprio som e dá eco.
 - **Qualidade do áudio**: o celular oferece 16, 24 e 48 kbps (padrão), que ainda é bem pouco para o WiFi. Menor aguenta rede congestionada. A escolha fica salva.
 - **Quem está ouvindo**: o app do computador diz qual programa está usando o microfone e avisa quando o app da chamada está em outro.

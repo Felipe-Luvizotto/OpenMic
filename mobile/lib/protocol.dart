@@ -14,6 +14,18 @@ class Protocol {
 
   static const int keepAlive = 0x08;    // desktop is still listening
 
+  /// The phone wants the computer's sound (a byte 1 follows), or no longer
+  /// does (0). Asked again every 2 s, as the computer stops after 10 s.
+  static const int listen = 0x09;
+
+  /// The computer's answer: one of the `share` values.
+  static const int listening = 0x0A;
+  static const int shareOn = 0x01;
+  static const int shareUnsupported = 0x03;
+
+  /// The computer's sound: like [audioOpus], in stereo, towards the phone.
+  static const int speaker = 0x0B;
+
   /// BYE reason: another phone took over the microphone.
   static const int byeReplaced = 0x01;
 
@@ -102,6 +114,8 @@ class Protocol {
     return packet;
   }
 
+  static Uint8List packListen(bool on) => Uint8List.fromList(<int>[listen, if (on) 1 else 0]);
+
   static Uint8List packBye() {
     return Uint8List.fromList([bye]);
   }
@@ -175,6 +189,16 @@ class Protocol {
         };
       case bye:
         return {'type': bye, 'reason': packet.length > 1 ? packet[1] : null};
+      case listening:
+        if (packet.length < 2) return null;
+        return {'type': listening, 'state': packet[1]};
+      case speaker:
+        if (packet.length < 6) return null;
+        return {
+          'type': speaker,
+          'sequence': packet.buffer.asByteData(packet.offsetInBytes).getUint32(1, Endian.big),
+          'data': Uint8List.sublistView(packet, 5),
+        };
       case keepAlive:
         return {'type': keepAlive};
       default:

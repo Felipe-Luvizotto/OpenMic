@@ -1,10 +1,51 @@
-//! Opus decoding, with libopus compiled into the program.
+//! Opus, with libopus compiled into the program.
 
 use crate::protocol::{FRAME, SAMPLE_RATE};
 use opusic_sys as sys;
 
 /// The longest frame Opus allows, 120 ms.
 const MAX_FRAME: usize = FRAME * 6;
+
+/// Two channels of music, as good as the original to most ears.
+const SPEAKER_BITRATE: i32 = 128_000;
+
+/// Packs what this computer plays, in stereo.
+pub struct Encoder(*mut sys::OpusEncoder);
+
+// Only ever used by whoever owns it; libopus keeps no thread-local state.
+unsafe impl Send for Encoder {}
+
+impl Encoder {
+    pub fn new() -> Result<Self, String> {
+        let mut error = 0;
+        // Safety: the bitrate request takes one integer.
+        unsafe {
+            let encoder = sys::opus_encoder_create(SAMPLE_RATE as i32, 2, sys::OPUS_APPLICATION_AUDIO, &mut error);
+            if encoder.is_null() || error != 0 {
+                return Err(format!("Opus error {error}"));
+            }
+            sys::opus_encoder_ctl(encoder, sys::OPUS_SET_BITRATE_REQUEST, SPEAKER_BITRATE);
+            Ok(Self(encoder))
+        }
+    }
+
+    /// One frame: left and right taking turns.
+    pub fn encode(&mut self, pcm: &[i16; FRAME * 2]) -> Option<Vec<u8>> {
+        let mut packet = vec![0u8; 1275]; // the most Opus ever needs
+        // Safety: reads FRAME samples per channel, writes at most the length given.
+        let size = unsafe {
+            sys::opus_encode(self.0, pcm.as_ptr(), FRAME as i32, packet.as_mut_ptr(), packet.len() as i32)
+        };
+        packet.truncate(usize::try_from(size).ok().filter(|size| *size > 0)?);
+        Some(packet)
+    }
+}
+
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        unsafe { sys::opus_encoder_destroy(self.0) }
+    }
+}
 
 pub struct Decoder(*mut sys::OpusDecoder);
 

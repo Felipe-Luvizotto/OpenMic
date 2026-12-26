@@ -94,13 +94,15 @@ pub struct Settings {
     pub gain_percent: u32,
     pub noise_suppression: bool,
     pub voice_only: bool,
+    /// While the phone plays this computer's sound, play it here as well.
+    pub speakers_too: bool,
     /// Whether the microphone was on when the app was last closed.
     pub active: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { port: 45820, gain_percent: 100, noise_suppression: true, voice_only: true, active: false }
+        Self { port: 45820, gain_percent: 100, noise_suppression: true, voice_only: true, speakers_too: false, active: false }
     }
 }
 

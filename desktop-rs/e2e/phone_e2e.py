@@ -30,6 +30,7 @@ from PIL import Image
 
 RATE = 48000
 BEEP_HZ = 440
+MUSIC_HZ = 1000
 PACKAGE = "dev.openmic.openmic_mobile"
 PROGRAM = sys.argv[1]
 OUT = Path(sys.argv[2])
@@ -70,6 +71,26 @@ class Beeper(threading.Thread):
         beep = 5000 * np.sin(2 * np.pi * BEEP_HZ * t) * (t < 0.3)
         self._pcm = beep.astype(np.int16).tobytes()
         self.sent = 0
+
+    @staticmethod
+    def hear_phone(seconds: float) -> bytes:
+        """What comes out of the phone's speaker."""
+        import emulator_controller_pb2 as pb
+        import emulator_controller_pb2_grpc as pb_grpc
+        import grpc
+
+        audio = pb.AudioFormat(
+            samplingRate=RATE, channels=pb.AudioFormat.Mono, format=pb.AudioFormat.AUD_FMT_S16,
+        )
+        stub = pb_grpc.EmulatorControllerStub(grpc.insecure_channel("localhost:8554"))
+        heard = b""
+        try:
+            for packet in stub.streamAudio(audio, timeout=seconds):
+                heard += packet.audio
+        except grpc.RpcError as error:
+            if error.code() != grpc.StatusCode.DEADLINE_EXCEEDED:
+                log(f"  listening to the phone: {error.code()} {error.details()}")
+        return heard
 
     def run(self) -> None:
         import emulator_controller_pb2 as pb
@@ -204,8 +225,8 @@ class Desktop:
         return f"{private / 1024:.0f} MB private, {sizes['Rss'] / 1024:.0f} MB in all"
 
 
-def beep_slices(pcm: bytes) -> list[np.ndarray]:
-    """The 50 ms slices of ``pcm`` that are clearly the beep."""
+def beep_slices(pcm: bytes, pitch: int = BEEP_HZ) -> list[np.ndarray]:
+    """The 50 ms slices of ``pcm`` that are clearly at that pitch."""
     size = RATE // 20
     samples = np.frombuffer(pcm[: len(pcm) // 2 * 2], np.int16).astype(float)
     found = []
@@ -213,7 +234,7 @@ def beep_slices(pcm: bytes) -> list[np.ndarray]:
         piece = samples[start : start + size]
         if np.abs(piece).max() > 300:
             peak = np.argmax(np.abs(np.fft.rfft(piece))) * RATE / size
-            if abs(peak - BEEP_HZ) <= 20:
+            if abs(peak - pitch) <= 20:
                 found.append(piece)
     return found
 
@@ -222,11 +243,11 @@ def beeps_in(pcm: bytes) -> int:
     return len(beep_slices(pcm))
 
 
-def record(seconds: float) -> bytes:
-    """What an app using the virtual microphone hears."""
+def record(seconds: float, device: str = "OpenMic_Microphone") -> bytes:
+    """What an app using that recording device hears."""
     with tempfile.TemporaryFile() as file:
         recorder = subprocess.Popen(
-            ["parec", "--device=OpenMic_Microphone", f"--rate={RATE}", "--channels=1",
+            ["parec", f"--device={device}", f"--rate={RATE}", "--channels=1",
              "--format=s16le", "--latency-msec=20"],
             stdout=file, stderr=subprocess.DEVNULL,
         )
@@ -266,6 +287,77 @@ def stay_audible(seconds: float) -> None:
         fewest = min(fewest, count)
         assert count >= 10, f"the microphone went quiet ({count} slices of beep in 5 s)"
     log(f"  never quiet (worst 5 s: {fewest} of about 50 slices)")
+
+
+class Music:
+    """A program on the computer that has been playing all along."""
+
+    def __enter__(self):
+        t = np.arange(RATE) / RATE
+        second = (8000 * np.sin(2 * np.pi * MUSIC_HZ * t)).astype(np.int16).tobytes()
+        self._player = subprocess.Popen(
+            ["pacat", "--raw", f"--rate={RATE}", "--channels=1", "--format=s16le"], stdin=subprocess.PIPE,
+        )
+
+        def feed():
+            try:
+                while True:
+                    self._player.stdin.write(second)
+            except OSError:
+                pass
+
+        threading.Thread(target=feed, daemon=True).start()
+
+    def __exit__(self, *_):
+        self._player.kill()
+
+
+def music_share(pcm: bytes) -> float:
+    """How much of ``pcm`` is the music, from 0 to 1."""
+    return len(beep_slices(pcm, MUSIC_HZ)) / max(1, len(pcm) // 2 // (RATE // 20))
+
+
+def wait_for_music(phone: Phone, seconds: float) -> None:
+    started = time.monotonic()
+    while time.monotonic() - started < seconds:
+        if music_share(Beeper.hear_phone(3)) > 0.5:
+            log(f"  heard on the phone after {time.monotonic() - started:.0f} s")
+            return
+    print(adb("shell", "dumpsys", "media.audio_flinger")[:6000])
+    raise AssertionError(f"the computer's sound never came out of the phone; it shows {phone.texts()}")
+
+
+def listen_to_the_computer(phone: Phone, screenshot) -> None:
+    def default_speakers() -> str:
+        return subprocess.check_output(["pactl", "get-default-sink"], text=True).strip()
+
+    def here() -> float:
+        return music_share(record(2, "Speakers.monitor"))
+
+    with Music():
+        time.sleep(1)
+        assert here() > 0.5, "the music should be playing on the computer"
+        phone.tap("Listen to the computer")
+        wait_for_music(phone, 40)
+        phone.wait_text("Use headphones")
+        screenshot("listening")
+        assert here() == 0, "still playing on the computer"
+        wait_for_beeps(15)  # the microphone goes on
+
+        adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+        time.sleep(5)
+        share = music_share(Beeper.hear_phone(15))
+        log(f"  {share:.0%} of 15 s with the screen off")
+        assert share > 0.7, "the computer's sound breaks up"
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        adb("shell", "wm", "dismiss-keyguard")
+
+        phone.tap("Listen to the computer")
+        time.sleep(3)
+        assert default_speakers() == "Speakers", default_speakers()
+        assert here() > 0.5, "the music did not come back to the computer"
+        assert music_share(Beeper.hear_phone(3)) < 0.1, "still playing on the phone"
+        wait_for_beeps(15)
 
 
 def serve_updates() -> None:
@@ -397,6 +489,9 @@ def main() -> None:
         assert quiet < usual * 0.5, "lowering the volume did nothing"
         assert loud > usual * 1.3, "raising the volume did nothing"
         screenshot("volume")
+
+        log("The computer's sound on the phone")
+        listen_to_the_computer(phone, screenshot)
 
         log("Screen off")
         adb("shell", "input", "keyevent", "KEYCODE_SLEEP")

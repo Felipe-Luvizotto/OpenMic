@@ -8,6 +8,7 @@ import 'package:opus_dart/opus_dart.dart';
 import 'package:opus_flutter/opus_flutter.dart' as opus_flutter;
 import 'package:record/record.dart';
 
+import '../audio/computer_speaker.dart';
 import '../audio/mic_gain.dart';
 import '../audio/opus_framer.dart';
 import '../audio/packet_repeater.dart';
@@ -15,6 +16,7 @@ import '../audio/vu_level.dart';
 import '../l10n/strings.dart';
 import '../link_monitor.dart';
 import '../models/connection_status.dart';
+import '../models/listen_state.dart';
 import '../native/platform_hooks.dart';
 import '../protocol.dart';
 import '../storage/credentials_store.dart';
@@ -76,6 +78,12 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   bool _awake = false;
   // Survives reconnecting: a muted phone must not come back live by itself.
   bool _muted = false;
+  // Playing the computer's sound here. Like muting, it survives reconnecting
+  // but not disconnecting.
+  final ComputerSpeaker _speaker = ComputerSpeaker();
+  ListenState _listen = ListenState.off;
+  Timer? _listenTimer;
+  DateTime _lastRefusal = DateTime(0);
   // What the update button says; null when there is nothing newer.
   String? _updateLabel;
   bool _updating = false;
@@ -205,6 +213,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     _updateTimer?.cancel();
     _lifecycle.dispose();
     _reconnectTimer?.cancel();
+    _listenTimer?.cancel();
+    _speaker.stop();
     _disconnect();
     unawaited(_letSleep());
     _discoverySubscription?.cancel();
@@ -417,8 +427,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
       _socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
       _socketSubscription = _socket!.listen((RawSocketEvent event) {
         if (event == RawSocketEvent.read) {
-          final Datagram? d = _socket!.receive();
-          if (d != null && _handleServerNotice(d)) return;
+          final Datagram? d = _socket?.receive();
+          if (d != null && (_handleComputerSound(d) || _handleServerNotice(d))) return;
           if (d != null && _pendingResponse != null && !_pendingResponse!.isCompleted) {
             _pendingResponse!.complete(d);
           }
@@ -502,6 +512,89 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     } else {
       unawaited(_handleConnectionLost());
     }
+    return true;
+  }
+
+  // ------------------------------------------------- the computer's sound
+
+  void _onListen(bool on) {
+    setState(() => _listen = on ? ListenState.starting : ListenState.off);
+    if (on) {
+      unawaited(_startListening());
+    } else {
+      _stopListening();
+    }
+    // Headphones change between good sound and a microphone of their own.
+    unawaited(_reopenMicrophone());
+  }
+
+  Future<void> _startListening() async {
+    _listenTimer?.cancel();
+    final DateTime asked = DateTime.now();
+    void ask() {
+      if (_status != ConnectionStatus.streaming) return;
+      _sendListen(true);
+      if (_listen == ListenState.starting && DateTime.now().difference(asked) > const Duration(seconds: 7)) {
+        setState(() => _listen = ListenState.outdated);
+      }
+    }
+
+    _listenTimer = Timer.periodic(const Duration(seconds: 2), (_) => ask());
+    try {
+      await _speaker.start(Protocol.sampleRate);
+    } catch (error) {
+      _logDebug('Could not play here: $error');
+      _stopListening();
+      if (mounted) setState(() => _listen = ListenState.failed);
+      return;
+    }
+    if (_listen != ListenState.off) ask();
+  }
+
+  void _stopListening() {
+    _listenTimer?.cancel();
+    _listenTimer = null;
+    _speaker.stop();
+    _sendListen(false);
+  }
+
+  void _sendListen(bool on) {
+    final InternetAddress? address = _serverAddress;
+    if (address == null) return;
+    try {
+      _socket?.send(Protocol.packListen(on), address, _serverPort);
+    } on SocketException {
+      // Asked again in a moment, and a dead network is noticed elsewhere.
+    }
+  }
+
+  bool _handleComputerSound(Datagram datagram) {
+    if (datagram.data.isEmpty) return false;
+    final int type = datagram.data[0];
+    if (type != Protocol.speaker && type != Protocol.listening) return false;
+    if (datagram.address != _serverAddress || _status != ConnectionStatus.streaming) return true;
+    final dynamic parsed = Protocol.unpack(datagram.data);
+    if (parsed == null) return true;
+    if (_listenTimer == null) {
+      // The request to stop got lost, or an earlier one is still being served.
+      final DateTime now = DateTime.now();
+      if (now.difference(_lastRefusal) > const Duration(seconds: 1)) {
+        _lastRefusal = now;
+        _sendListen(false);
+      }
+      return true;
+    }
+    ListenState state = ListenState.playing;
+    if (type == Protocol.speaker) {
+      _speaker.add(parsed['sequence'] as int, parsed['data'] as Uint8List);
+    } else {
+      state = switch (parsed['state'] as int) {
+        Protocol.shareOn => ListenState.playing,
+        Protocol.shareUnsupported => ListenState.unsupported,
+        _ => ListenState.failed,
+      };
+    }
+    if (state != _listen) setState(() => _listen = state);
     return true;
   }
 
@@ -611,23 +704,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     final int attempt = _attempt;
     final int? captureBuffer = await minCaptureBufferBytes(Protocol.sampleRate);
     if (attempt != _attempt) return;
-    final Future<Stream<Uint8List>> audioStream = _recorder.startStream(
-      RecordConfig(
-        encoder: AudioEncoder.pcm16bits,
-        sampleRate: Protocol.sampleRate,
-        numChannels: Protocol.channels,
-        // The computer removes the noise: a second filter, here, would only
-        // take away more of the voice.
-        noiseSuppress: false,
-        // The default pauses for good as soon as anything else on the phone
-        // makes a sound. iOS does stop recording for calls: resume after.
-        audioInterruption: Platform.isIOS
-            ? AudioInterruptionMode.pauseResume
-            : AudioInterruptionMode.none,
-        streamBufferSize: captureBuffer,
-      ),
-    );
-    audioStream.then((Stream<Uint8List> stream) {
+    _openMicrophone(captureBuffer).then((Stream<Uint8List> stream) {
       if (mounted) {
         _audioSubscription = stream.listen(_onCapture);
         setState(() {
@@ -641,6 +718,10 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
             unawaited(_handleConnectionLost());
           }
         });
+        if (_listen != ListenState.off) {
+          setState(() => _listen = ListenState.starting);
+          unawaited(_startListening());
+        }
       }
     }).catchError((Object error) {
       if (mounted) {
@@ -654,6 +735,57 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         }
       }
     });
+  }
+
+  Future<Stream<Uint8List>> _openMicrophone(int? captureBuffer) => _recorder.startStream(
+      RecordConfig(
+        encoder: AudioEncoder.pcm16bits,
+        sampleRate: Protocol.sampleRate,
+        numChannels: Protocol.channels,
+        // The computer removes the noise: a second filter, here, would only
+        // take away more of the voice.
+        noiseSuppress: false,
+        // The default pauses for good as soon as anything else on the phone
+        // makes a sound. iOS does stop recording for calls: resume after.
+        audioInterruption: Platform.isIOS
+            ? AudioInterruptionMode.pauseResume
+            : AudioInterruptionMode.none,
+        streamBufferSize: captureBuffer,
+        // Using the microphone of Bluetooth headphones puts them in call
+        // mode, where music sounds like a phone line.
+        androidConfig: AndroidRecordConfig(manageBluetooth: _listen == ListenState.off),
+      ),
+    );
+
+  Future<void>? _reopening;
+
+  /// Applies to a stream in progress what only counts when one starts. One at
+  /// a time: quick taps would otherwise start two recordings.
+  Future<void> _reopenMicrophone() async {
+    final Future<void>? previous = _reopening;
+    final Completer<void> done = Completer<void>();
+    _reopening = done.future;
+    await previous;
+    final int attempt = _attempt;
+    bool current() => mounted && attempt == _attempt && _status == ConnectionStatus.streaming;
+    try {
+      if (!current()) return;
+      await _audioSubscription?.cancel();
+      await _recorder.stop();
+      final int? captureBuffer = await minCaptureBufferBytes(Protocol.sampleRate);
+      if (!current()) return;
+      final Stream<Uint8List> stream = await _openMicrophone(captureBuffer);
+      if (current()) {
+        _audioSubscription = stream.listen(_onCapture);
+      } else {
+        await _recorder.stop();
+      }
+    } catch (error) {
+      _logDebug('Could not reopen the microphone: $error');
+      if (current()) unawaited(_handleConnectionLost());
+    } finally {
+      done.complete();
+    }
   }
 
   /// Silence of the same length while muted: the stream keeps flowing, so
@@ -776,6 +908,9 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   Future<void> _disconnect() async {
     _linkTimer?.cancel();
     _linkTimer = null;
+    _listenTimer?.cancel();
+    _listenTimer = null;
+    _speaker.stop();
     await _audioSubscription?.cancel();
     _audioSubscription = null;
     _framer.clear();
@@ -807,6 +942,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   Future<void> _disconnectByUser() async {
     _userInitiatedDisconnect = true;
     _muted = false;
+    _listen = ListenState.off;
     _attempt++;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -858,6 +994,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         muted: _muted,
         onMute: () => setState(() => _muted = !_muted),
         onStop: _disconnectByUser,
+        listen: Platform.isAndroid ? _listen : null,
+        onListen: _onListen,
         micVolume: _micVolume,
         onMicVolume: (int percent) => setState(() => _micVolume = percent),
         onMicVolumeEnd: _saveMicVolume,

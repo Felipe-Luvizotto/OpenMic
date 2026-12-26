@@ -132,6 +132,27 @@ impl Drop for Monitor {
     }
 }
 
+/// Only on Linux so far.
+pub const CAN_SHARE: bool = false;
+
+pub fn clean_up() {}
+
+pub struct Speaker;
+
+impl Speaker {
+    pub fn start(
+        _speakers_too: bool,
+        _send: impl Fn(&[u8]) + Send + 'static,
+        _on_lost: impl FnOnce(String) + Send + 'static,
+    ) -> Result<Self, String> {
+        Err("not on this system yet".into())
+    }
+
+    pub fn is_outdated(&self) -> bool {
+        false
+    }
+}
+
 /// Turns the app's sample rate into another, in straight lines between
 /// samples, which is plenty to check a voice.
 struct Stretch {

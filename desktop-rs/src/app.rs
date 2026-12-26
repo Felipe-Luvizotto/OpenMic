@@ -3,9 +3,10 @@
 //! The window exists only while it is open: closed to the tray, the app is
 //! just the sound and the icon, which keeps it light.
 
-use openmic::audio::{self, Failure, Listener, Monitor, Output};
+use openmic::audio::{self, Failure, Listener, Monitor, Output, Speaker};
 use openmic::bridge::{Bridge, Stats};
 use openmic::discovery::Advertiser;
+use openmic::protocol::{SHARE_FAILED, SHARE_ON, SHARE_STARTING, SHARE_UNSUPPORTED};
 use openmic::server::{Event, Server};
 use openmic::store::{config_dir, Pairings, Settings};
 use openmic::{system, updater};
@@ -76,6 +77,10 @@ pub struct App {
     running: Option<Running>,
     /// Set while the person listens to themselves.
     test: Option<Monitor>,
+    /// Set while the phone plays this computer's sound.
+    speaker: Option<Speaker>,
+    /// Whether it should.
+    phone_listens: bool,
     state: State,
     error: String,
     cable_missing: bool,
@@ -104,6 +109,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
         let _ = slint::quit_event_loop();
     });
     updater::clean_up();
+    audio::clean_up();
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_secs(10));
         updater::remove_old_version();
@@ -129,6 +135,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
     if let Some(mut app) = APP.take() {
         app.settings.save();
         app.test = None;
+        app.speaker = None;
         app.running = None;
         app.window = None;
         app.tray = None;
@@ -153,6 +160,8 @@ impl App {
             pairings: Arc::new(Mutex::new(Pairings::open(config_dir().join("phones.json")))),
             running: None,
             test: None,
+            speaker: None,
+            phone_listens: false,
             state: State::Off,
             error: String::new(),
             cable_missing: false,
@@ -195,6 +204,8 @@ impl App {
         window.set_volume(self.settings.gain_percent as i32);
         window.set_denoise(self.settings.noise_suppression);
         window.set_voice_only(self.settings.voice_only);
+        window.set_can_share(audio::CAN_SHARE);
+        window.set_speakers_too(self.settings.speakers_too);
         window.set_autostart(system::is_enabled());
         window.set_port(self.settings.port.into());
         window.set_levels(self.levels.clone().into());
@@ -203,6 +214,7 @@ impl App {
         window.on_volume_changed(|percent| with(|app| app.set_volume(percent)));
         window.on_denoise_toggled(|on| with(|app| app.set_denoise(on)));
         window.on_voice_only_toggled(|on| with(|app| app.set_voice_only(on)));
+        window.on_speakers_too_toggled(|on| with(|app| app.set_speakers_too(on)));
         window.on_autostart_toggled(|on| with(|app| app.set_autostart(on)));
         window.on_port_edited(|text| {
             let port = text.parse().ok().filter(|port| *port >= 1024);
@@ -337,6 +349,8 @@ impl App {
 
     fn turn_off(&mut self) {
         self.test = None;
+        self.phone_listens = false;
+        self.share_sound();
         if let Some(Running { server, output, _advertiser }) = self.running.take() {
             drop(server); // first, so the phone hears about it
             drop(output);
@@ -359,6 +373,36 @@ impl App {
             let what = self.say("The system audio stopped", "O áudio do sistema parou");
             self.fail(format!("{what}: {error}"));
         }
+    }
+
+    /// Starts or stops sending this computer's sound, as the phone asked.
+    fn share_sound(&mut self) {
+        self.speaker = None; // first, as it gives the usual speakers back
+        let mut state = SHARE_STARTING;
+        if let (true, Some(running)) = (self.phone_listens, &self.running) {
+            let feed = running.server.feed();
+            let on_lost = |error: String| later(move |app| app.sharing_failed(&error));
+            state = SHARE_UNSUPPORTED;
+            if audio::CAN_SHARE {
+                match Speaker::start(self.settings.speakers_too, move |packet| feed.send(packet), on_lost) {
+                    Ok(speaker) => {
+                        self.speaker = Some(speaker);
+                        state = SHARE_ON;
+                    }
+                    Err(error) => return self.sharing_failed(&error),
+                }
+            }
+        }
+        self.bridge.sharing.store(state, Relaxed);
+        self.show_state();
+    }
+
+    /// Tried again before long, for as long as the phone asks.
+    fn sharing_failed(&mut self, error: &str) {
+        self.speaker = None;
+        self.bridge.sharing.store(SHARE_FAILED, Relaxed);
+        let what = self.say("Could not send the sound to the phone", "Não foi possível mandar o som para o celular");
+        self.note(format!("{what}: {error}"));
     }
 
     /// Plays the person's own voice back, as others would hear it.
@@ -409,6 +453,10 @@ impl App {
                 self.note(format!("{what}: {name} ({})", address.ip()));
                 self.set_state(State::Connected(name));
                 self.show_phones();
+            }
+            Event::Listening(on) => {
+                self.phone_listens = on;
+                self.share_sound();
             }
             Event::Disconnected { address } => {
                 let what = self.say("Disconnected", "Desconectado");
@@ -472,6 +520,9 @@ impl App {
         if self.settings.active && self.running.is_none() && !self.cable_missing {
             self.turn_on();
         }
+        if audio::CAN_SHARE && self.phone_listens && self.speaker.as_ref().is_none_or(Speaker::is_outdated) {
+            self.share_sound();
+        }
         // WiFi often comes up after this app does, or changes address later.
         let addresses = system::addresses();
         if self.running.is_some() && addresses != self.addresses {
@@ -513,6 +564,17 @@ impl App {
         self.save_soon();
         if let Some(window) = &self.window {
             window.set_voice_only(on);
+        }
+    }
+
+    fn set_speakers_too(&mut self, on: bool) {
+        self.settings.speakers_too = on;
+        self.save_soon();
+        if let Some(window) = &self.window {
+            window.set_speakers_too(on);
+        }
+        if self.speaker.is_some() {
+            self.share_sound();
         }
     }
 
@@ -657,6 +719,7 @@ impl App {
             _ => SharedString::new(),
         });
         window.set_error(text(self.error.clone()));
+        window.set_sharing(self.speaker.is_some());
         window.set_testing(self.test.is_some());
         window.set_need_cable(self.cable_missing);
         window.set_can_update(updater::is_managed());
