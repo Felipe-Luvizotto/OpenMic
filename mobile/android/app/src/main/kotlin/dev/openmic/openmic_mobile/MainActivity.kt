@@ -10,6 +10,7 @@ import android.media.AudioRecord
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -106,6 +107,19 @@ class MainActivity : FlutterActivity() {
                     val info = packageManager.getPackageInfo(packageName, 0)
                     @Suppress("DEPRECATION")
                     result.success(info.versionCode)
+                }
+                "canInstallUpdates" -> result.success(
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
+                )
+                "openInstallPermission" -> {
+                    try {
+                        startActivity(
+                            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                        )
+                        result.success(null)
+                    } catch (e: ActivityNotFoundException) {
+                        result.error("no_screen", e.message, null)
+                    }
                 }
                 "installUpdate" -> {
                     val apk = File(call.argument<String>("path")!!)
