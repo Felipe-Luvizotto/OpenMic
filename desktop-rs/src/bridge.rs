@@ -6,9 +6,9 @@
 use crate::codec::Decoder;
 use crate::denoise::Denoiser;
 use crate::jitter::{Counters, JitterBuffer, Playout};
-use crate::protocol::{FRAME, FRAME_MS};
+use crate::protocol::{FRAME, FRAME_MS, SHARE_STARTING};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -62,6 +62,8 @@ pub struct Bridge {
     /// Remove everything but speech, not only steady noise.
     pub voice_only: AtomicBool,
     level: AtomicU32,
+    /// How it is going with this computer's sound, for the phone to know.
+    pub sharing: AtomicU8,
     /// Set while the microphone is being tested.
     echo: Mutex<Option<Echo>>,
 }
@@ -78,6 +80,7 @@ impl Default for Bridge {
             gain_percent: AtomicU32::new(100),
             denoise: AtomicBool::new(true),
             voice_only: AtomicBool::new(true),
+            sharing: AtomicU8::new(SHARE_STARTING),
             echo: Mutex::default(),
             level: AtomicU32::new(0),
         }

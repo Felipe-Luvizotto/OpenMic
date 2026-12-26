@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:openmic_mobile/l10n/strings.dart';
 import 'package:openmic_mobile/models/connection_status.dart';
+import 'package:openmic_mobile/models/listen_state.dart';
 import 'package:openmic_mobile/ui/connection_body.dart';
 
 void main() {
@@ -18,6 +19,7 @@ void main() {
     bool updateReady = true,
     String? updateLabel,
     String? versionNote,
+    ListenState? listen,
     bool updating = false,
   }) async {
     final List<String> events = <String>[];
@@ -43,6 +45,8 @@ void main() {
           updateReady: updateReady,
           updateLabel: updateLabel,
           versionNote: versionNote,
+          listen: listen,
+          onListen: (bool on) => events.add('listen $on'),
           onUpdate: updating ? null : () => events.add('update'),
         ),
       ),
@@ -76,6 +80,22 @@ void main() {
     await tester.drag(find.byType(Slider), const Offset(1000, 0));
     expect(events, contains('volume 200'));
     expect(events.last, startsWith('save '));
+  });
+
+  testWidgets('the computer can be heard while on air, and why not is said', (WidgetTester tester) async {
+    List<String> events = await show(tester, ConnectionStatus.streaming, listen: ListenState.off);
+    await tester.tap(find.text(Strings.tr('listen')));
+    expect(events, <String>['listen true']);
+
+    events = await show(tester, ConnectionStatus.streaming, listen: ListenState.outdated);
+    expect(find.text(Strings.tr('listen_outdated')), findsOneWidget);
+    await tester.tap(find.text(Strings.tr('listen')));
+    expect(events, <String>['listen false']);
+
+    await show(tester, ConnectionStatus.disconnected, listen: ListenState.off);
+    expect(find.text(Strings.tr('listen')), findsNothing);
+    await show(tester, ConnectionStatus.streaming);
+    expect(find.text(Strings.tr('listen')), findsNothing);
   });
 
   testWidgets('a reconnect in progress can be cancelled', (WidgetTester tester) async {

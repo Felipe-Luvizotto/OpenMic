@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 /// Long enough for a WiFi stall, short enough that whoever gets this address
 /// next can't speak in the phone's place.
 const SOURCE_TTL: Duration = Duration::from_secs(60);
+/// The phone asks again every 2 s for as long as it listens. Without this, a
+/// phone that went away would take this computer's sound with it.
+const LISTEN_TTL: Duration = Duration::from_secs(10);
 const PIN_TTL: Duration = Duration::from_secs(60);
 /// UDP doesn't tell the phone whether anyone is listening, so tell it.
 const KEEPALIVE_EVERY: Duration = Duration::from_secs(2);
@@ -25,6 +28,8 @@ pub enum Event {
     PairingRequest { address: SocketAddr, pin: String },
     Connected { address: SocketAddr, name: String },
     Disconnected { address: SocketAddr },
+    /// The phone wants to play this computer's sound, or no longer does.
+    Listening(bool),
 }
 
 struct Source {
@@ -46,6 +51,8 @@ struct Session<F: FnMut(Event)> {
     on_event: F,
     /// One microphone, one phone: the last to connect takes over.
     source: Option<Source>,
+    /// When that phone last asked for this computer's sound.
+    listening: Option<Instant>,
     replaced: HashSet<SocketAddr>,
     pending: HashMap<SocketAddr, Pending>,
     refused: u32,
@@ -63,6 +70,7 @@ impl<F: FnMut(Event)> Session<F> {
             pairings,
             on_event,
             source: None,
+            listening: None,
             replaced: HashSet::new(),
             pending: HashMap::new(),
             refused: 0,
@@ -83,9 +91,39 @@ impl<F: FnMut(Event)> Session<F> {
             // Only the phone being listened to can end the session.
             Some(Packet::Bye) if self.source.as_ref().is_some_and(|s| s.address == from) => {
                 self.source = None;
+                self.stop_listening();
                 (self.on_event)(Event::Disconnected { address: from });
             }
+            Some(Packet::Listen(true)) if self.accepts(from, now) => {
+                if self.listening.replace(now).is_none() {
+                    (self.on_event)(Event::Listening(true));
+                }
+                let state = self.bridge.sharing.load(Relaxed);
+                if state != proto::SHARE_STARTING {
+                    self.replies.push((from, vec![proto::LISTENING, state]));
+                }
+            }
+            Some(Packet::Listen(false)) if self.source.as_ref().is_some_and(|s| s.address == from) => {
+                self.stop_listening();
+            }
             _ => {}
+        }
+    }
+
+    fn stop_listening(&mut self) {
+        if self.listening.take().is_some() {
+            (self.on_event)(Event::Listening(false));
+        }
+    }
+
+    /// Where this computer's sound goes.
+    fn listener(&self) -> Option<SocketAddr> {
+        self.listening.and(self.source.as_ref()).map(|source| source.address)
+    }
+
+    fn forget_silent_listener(&mut self, now: Instant) {
+        if self.listening.is_some_and(|asked| now - asked > LISTEN_TTL) {
+            self.stop_listening();
         }
     }
 
@@ -97,6 +135,7 @@ impl<F: FnMut(Event)> Session<F> {
                 return true;
             }
             self.source = None;
+            self.stop_listening();
         }
         // A phone that still thinks it is on air has to be told to connect
         // again. About once a second, at 50 packets a second.
@@ -115,6 +154,7 @@ impl<F: FnMut(Event)> Session<F> {
         if let Some(old) = self.source.take().filter(|s| s.id != id) {
             self.replaced = HashSet::from([old.address]);
             self.replies.push((old.address, vec![proto::BYE, proto::BYE_REPLACED]));
+            self.stop_listening();
         }
         self.replaced.remove(&address);
         self.source = Some(Source { address, id, heard: now });
@@ -155,7 +195,23 @@ impl<F: FnMut(Event)> Session<F> {
     }
 }
 
+/// The way to the phone for this computer's sound.
+pub struct Feed {
+    socket: UdpSocket,
+    to: Mutex<Option<SocketAddr>>,
+}
+
+impl Feed {
+    /// Dropped when nobody is listening.
+    pub fn send(&self, packet: &[u8]) {
+        if let Some(to) = *lock(&self.to) {
+            let _ = self.socket.send_to(packet, to);
+        }
+    }
+}
+
 pub struct Server {
+    feed: Arc<Feed>,
     stopping: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -169,13 +225,18 @@ impl Server {
     ) -> std::io::Result<Self> {
         let socket = UdpSocket::bind(("0.0.0.0", port))?;
         socket.set_read_timeout(Some(Duration::from_millis(200)))?;
+        let feed = Arc::new(Feed { socket: socket.try_clone()?, to: Mutex::default() });
         let stopping = Arc::new(AtomicBool::new(false));
-        let stop = stopping.clone();
+        let (stop, sound) = (stopping.clone(), feed.clone());
         let session = Session::new(bridge, pairings, on_event);
         let thread = std::thread::Builder::new()
             .name("openmic-network".into())
-            .spawn(move || run(&socket, session, &stop))?;
-        Ok(Self { stopping, thread: Some(thread) })
+            .spawn(move || run(&socket, session, &sound, &stop))?;
+        Ok(Self { feed, stopping, thread: Some(thread) })
+    }
+
+    pub fn feed(&self) -> Arc<Feed> {
+        self.feed.clone()
     }
 }
 
@@ -188,7 +249,7 @@ impl Drop for Server {
     }
 }
 
-fn run<F: FnMut(Event)>(socket: &UdpSocket, mut session: Session<F>, stop: &AtomicBool) {
+fn run<F: FnMut(Event)>(socket: &UdpSocket, mut session: Session<F>, feed: &Feed, stop: &AtomicBool) {
     let mut buffer = [0u8; 4096];
     let mut last_keepalive = Instant::now();
     while !stop.load(Relaxed) {
@@ -199,6 +260,8 @@ fn run<F: FnMut(Event)>(socket: &UdpSocket, mut session: Session<F>, stop: &Atom
             Err(e) if matches!(e.kind(), ErrorKind::ConnectionReset | ErrorKind::Interrupted) => {}
             Err(_) => std::thread::sleep(Duration::from_millis(50)),
         }
+        session.forget_silent_listener(Instant::now());
+        *lock(&feed.to) = session.listener();
         for (to, reply) in session.replies.drain(..) {
             let _ = socket.send_to(&reply, to);
         }
@@ -322,6 +385,51 @@ mod tests {
         let id: String = credentials[..16].iter().map(|b| format!("{b:02x}")).collect();
         lock(&desk.session.pairings).remove(&id);
         assert!(!desk.audio(phone(1)));
+    }
+
+    #[test]
+    fn only_the_connected_phone_gets_the_computer_sound() {
+        let mut desk = Desk::new("listen");
+        let ask = [proto::LISTEN, 1];
+        desk.send(phone(1), &ask);
+        assert_eq!(desk.session.listener(), None, "a stranger must not hear anything");
+
+        let credentials = desk.pair(phone(1));
+        desk.send(phone(2), &ask);
+        assert_eq!(desk.session.listener(), None);
+        assert!(desk.send(phone(1), &ask).is_empty(), "nothing to tell yet");
+        assert_eq!(desk.session.listener(), Some(phone(1)));
+        desk.session.bridge.sharing.store(proto::SHARE_ON, Relaxed);
+        assert_eq!(desk.send(phone(1), &ask), vec![(phone(1), vec![proto::LISTENING, proto::SHARE_ON])]);
+
+        // The same phone back from a WiFi drop goes on listening.
+        let hello = [&[proto::HELLO, proto::VERSION], &credentials[..], b"Pixel"].concat();
+        desk.send(phone(3), &hello);
+        assert_eq!(desk.session.listener(), Some(phone(3)));
+        desk.send(phone(3), &[proto::LISTEN, 0]);
+        assert_eq!(desk.session.listener(), None);
+        let heard: Vec<Event> = lock(&desk.events).iter().filter(|e| matches!(e, Event::Listening(_))).cloned().collect();
+        assert_eq!(heard, [Event::Listening(true), Event::Listening(false)]);
+    }
+
+    #[test]
+    fn the_sound_comes_back_when_the_phone_goes_away() {
+        let mut desk = Desk::new("gone");
+        desk.pair(phone(1));
+        let listening = |desk: &Desk| matches!(lock(&desk.events).last(), Some(Event::Listening(true)));
+        desk.send(phone(1), &[proto::LISTEN, 1]);
+        assert!(listening(&desk));
+        desk.session.forget_silent_listener(desk.now + LISTEN_TTL);
+        assert!(listening(&desk));
+        desk.session.forget_silent_listener(desk.now + LISTEN_TTL + Duration::from_secs(1));
+        assert!(!listening(&desk));
+
+        desk.send(phone(1), &[proto::LISTEN, 1]);
+        desk.pair(phone(2)); // takes over
+        assert_eq!(desk.session.listener(), None);
+        desk.send(phone(2), &[proto::LISTEN, 1]);
+        desk.send(phone(2), &[proto::BYE]);
+        assert_eq!(desk.session.listener(), None);
     }
 
     #[test]

@@ -19,6 +19,9 @@ Every packet starts with a 1-byte type tag.
 | `PAIR_RESP` | 0x05  | the same 6-digit PIN, echoed back (ASCII) |
 | `PAIR_ACK`  | 0x06  | device_id (16B) + auth_token (16B) |
 | `KEEPALIVE` | 0x08  | (empty), desktop → phone |
+| `LISTEN`    | 0x09  | phone → desktop: `0x01` = send me the computer's sound, `0x00` = stop |
+| `LISTENING` | 0x0A  | the answer: `0x01` = on, `0x02` = failed, will try again, `0x03` = this system can't yet |
+| `SPEAKER`   | 0x0B  | desktop → phone: 4-byte big-endian sequence number + Opus-encoded stereo frame |
 
 ## Opus audio encoding
 
@@ -43,6 +46,22 @@ not a target: quiet audio still encodes smaller.
 The mobile app uses `opus_flutter`/`opus_dart` to encode; the desktop uses `opuslib`
 (libopus) to decode. If the phone's encoder is unavailable it falls back to raw PCM
 (`AUDIO` packets), which the desktop still accepts.
+
+## The computer's sound on the phone
+
+A phone that is connected can also ask for what the computer plays. It sends `LISTEN 1` every
+2 s for as long as it wants it, and `LISTEN 0` when it no longer does; the desktop also stops
+after 10 s without hearing it, or when the phone disconnects. Only the connected phone is served.
+A phone that reconnects within those 10 s goes on listening without the sound jumping back.
+
+`SPEAKER` frames are 20 ms of 48 kHz stereo at 128 kbps, and each packet is sent twice, the
+copy right after the next one. The phone puts them in order, then keeps 40 to 200 ms waiting,
+depending on how steady the network is. A phone that gets no answer is talking to an older
+desktop; one that gets `SPEAKER` without wanting it answers `LISTEN 0`.
+
+On Linux the desktop makes a silent playback device, `OpenMicPhone`, the default for as long as
+the phone listens, and records from it. With "Play on this computer too", it records what the
+usual device plays instead.
 
 ## Ordering, loss and jitter
 

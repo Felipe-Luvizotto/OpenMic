@@ -42,6 +42,25 @@ Future<int?> minCaptureBufferBytes(int sampleRate) async {
   }
 }
 
+/// Gets the phone ready to play the computer's sound, in stereo. Returns the
+/// least sound, in ms, that has to be waiting for it to play without gaps.
+Future<int> startSpeaker(int sampleRate) async =>
+    await _nativeChannel.invokeMethod<int>('startSpeaker', <String, int>{'sampleRate': sampleRate}) ?? 0;
+
+/// Queues 16-bit samples, left and right taking turns. Returns how many per
+/// channel have been played so far; null when not started.
+Future<int?> writeSpeaker(Uint8List pcm) async {
+  try {
+    return await _nativeChannel.invokeMethod<int>('writeSpeaker', pcm);
+  } on PlatformException {
+    return null;
+  } on MissingPluginException {
+    return null;
+  }
+}
+
+Future<void> stopSpeaker() => _invoke('stopSpeaker');
+
 /// This build's number, as given to `flutter build --build-number`.
 Future<int?> appVersionCode() async {
   if (!Platform.isAndroid) return null;

@@ -2,9 +2,9 @@
 //! a silent playback device takes the sound, and a recording device made from
 //! it is what other apps pick.
 
-use super::Failure;
+use super::{Failure, SpeakerPackets};
 use crate::bridge::{Bridge, Renderer};
-use crate::protocol::SAMPLE_RATE;
+use crate::protocol::{FRAME, SAMPLE_RATE};
 use libloading::Library;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::process::Command;
@@ -17,6 +17,8 @@ const SINK: &str = "OpenMicSink";
 /// Only Windows and macOS need a virtual cable.
 pub const CABLE_URL: &str = "";
 const MICROPHONE: &str = "OpenMic_Microphone";
+/// Takes the sound that should come out only on the phone.
+const PHONE: &str = "OpenMicPhone";
 /// Below some 20 ms a busy computer starts to skip.
 const LATENCY_MS: u32 = 20;
 const CHUNK_MS: u32 = 10;
@@ -36,6 +38,22 @@ pub(super) fn pactl(args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// Removes devices left behind by a copy that was killed.
+fn unload(names: &[&str]) -> Result<(), String> {
+    for line in pactl(&["list", "modules", "short"])?.lines() {
+        if names.iter().any(|name| line.contains(name)) {
+            let _ = pactl(&["unload-module", line.split('\t').next().unwrap_or_default()]);
+        }
+    }
+    Ok(())
+}
+
+/// Without this, a copy that was killed while the phone played this
+/// computer's sound would leave the computer silent.
+pub fn clean_up() {
+    let _ = unload(&[&format!("sink_name={PHONE} ")]);
+}
+
 /// The devices, which go away with it.
 struct Devices(Vec<String>);
 
@@ -45,11 +63,7 @@ impl Devices {
         // music in the microphone: put the usual one back afterwards.
         let speakers = pactl(&["get-default-sink"]).ok().filter(|name| name != SINK);
         // Left behind by a copy that was killed.
-        for line in pactl(&["list", "modules", "short"])?.lines() {
-            if line.contains(&format!("sink_name={SINK}")) || line.contains(&format!("source_name={MICROPHONE}")) {
-                let _ = pactl(&["unload-module", line.split('\t').next().unwrap_or_default()]);
-            }
-        }
+        unload(&[&format!("sink_name={SINK} "), &format!("source_name={MICROPHONE} ")])?;
         let mut devices = Self(Vec::new());
         let (sink, sink_label) = (format!("sink_name={SINK}"), format!("sink_properties=device.description={SINK}"));
         devices.load("module-null-sink", &[&sink, &sink_label])?;
@@ -104,51 +118,63 @@ type New = unsafe extern "C" fn(
     *const SampleSpec, *const c_void, *const BufferAttr, *mut c_int,
 ) -> *mut c_void;
 type Write = unsafe extern "C" fn(*mut c_void, *const c_void, usize, *mut c_int) -> c_int;
+type Read = unsafe extern "C" fn(*mut c_void, *mut c_void, usize, *mut c_int) -> c_int;
 type Free = unsafe extern "C" fn(*mut c_void);
 type StrError = unsafe extern "C" fn(c_int) -> *const c_char;
 
 /// A connection to the audio server. The library is opened when needed, so
 /// the program itself starts on systems without it.
-struct Playback {
+struct Stream {
     stream: *mut c_void,
     write: Write,
+    read: Read,
     free: Free,
     strerror: StrError,
     _library: Library,
 }
 
 // Safety: moved once, to the audio thread, which is then its only user.
-unsafe impl Send for Playback {}
+unsafe impl Send for Stream {}
 
-impl Playback {
+#[derive(Clone, Copy, PartialEq)]
+enum Direction {
+    /// In mono.
+    Play = 1,
+    /// In stereo.
+    Record = 2,
+}
+
+impl Stream {
     /// Without a name, plays on the speakers in use.
-    fn open(device: Option<&str>, label: &CStr) -> Result<Self, String> {
+    fn open(direction: Direction, device: Option<&str>, label: &CStr) -> Result<Self, String> {
+        let channels = if direction == Direction::Play { 1 } else { 2 };
         // Safety: these are the declarations in pulse/simple.h and error.h.
         unsafe {
             let library = Library::new("libpulse-simple.so.0").map_err(|e| e.to_string())?;
             let new: New = *library.get(b"pa_simple_new\0").map_err(|e| e.to_string())?;
             let write: Write = *library.get(b"pa_simple_write\0").map_err(|e| e.to_string())?;
+            let read: Read = *library.get(b"pa_simple_read\0").map_err(|e| e.to_string())?;
             let free: Free = *library.get(b"pa_simple_free\0").map_err(|e| e.to_string())?;
             let strerror: StrError = *library.get(b"pa_strerror\0").map_err(|e| e.to_string())?;
-            let per_ms = SAMPLE_RATE * 2 / 1000;
-            let spec = SampleSpec { format: 3, rate: SAMPLE_RATE, channels: 1 }; // s16le
+            let per_ms = SAMPLE_RATE * 2 * u32::from(channels) / 1000;
+            let spec = SampleSpec { format: 3, rate: SAMPLE_RATE, channels }; // s16le
             let attr = BufferAttr {
                 maxlength: u32::MAX,
                 tlength: LATENCY_MS * per_ms,
                 prebuf: u32::MAX,
                 minreq: CHUNK_MS * per_ms,
-                fragsize: u32::MAX,
+                fragsize: CHUNK_MS * per_ms,
             };
-            let sink = device.map(std::ffi::CString::new).transpose().map_err(|e| e.to_string())?;
+            let device = device.map(std::ffi::CString::new).transpose().map_err(|e| e.to_string())?;
             let mut error = 0;
             let stream = new(
-                null(), c"OpenMic".as_ptr(), 1, sink.as_ref().map_or(null(), |name| name.as_ptr()), label.as_ptr(),
-                &spec, null(), &attr, &mut error,
+                null(), c"OpenMic".as_ptr(), direction as c_int,
+                device.as_ref().map_or(null(), |name| name.as_ptr()), label.as_ptr(), &spec, null(), &attr, &mut error,
             );
             if stream.is_null() {
                 return Err(CStr::from_ptr(strerror(error)).to_string_lossy().into_owned());
             }
-            Ok(Self { stream, write, free, strerror, _library: library })
+            Ok(Self { stream, write, read, free, strerror, _library: library })
         }
     }
 
@@ -162,9 +188,20 @@ impl Playback {
         }
         Ok(())
     }
+
+    /// Waits until there is enough to fill `pcm`.
+    fn read(&self, pcm: &mut [i16]) -> Result<(), String> {
+        let mut error = 0;
+        unsafe {
+            if (self.read)(self.stream, pcm.as_mut_ptr().cast(), size_of_val(pcm), &mut error) < 0 {
+                return Err(CStr::from_ptr((self.strerror)(error)).to_string_lossy().into_owned());
+            }
+        }
+        Ok(())
+    }
 }
 
-impl Drop for Playback {
+impl Drop for Stream {
     fn drop(&mut self) {
         unsafe { (self.free)(self.stream) }
         self.stream = null_mut();
@@ -182,7 +219,7 @@ pub struct Output {
 impl Output {
     pub fn start(bridge: Arc<Bridge>, on_lost: impl FnOnce(String) + Send + 'static) -> Result<Self, Failure> {
         let devices = Devices::create()?;
-        let playback = Playback::open(Some(SINK), c"Phone microphone")?;
+        let playback = Stream::open(Direction::Play, Some(SINK), c"Phone microphone")?;
         let mut renderer = Renderer::new()?;
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = stopping.clone();
@@ -227,7 +264,7 @@ impl Monitor {
         if pactl(&["get-default-sink"])? == SINK {
             return Err(format!("{SINK} is the default output"));
         }
-        let playback = Playback::open(None, c"Microphone test")?;
+        let playback = Stream::open(Direction::Play, None, c"Microphone test")?;
         bridge.set_echo(true);
         let stopping = Arc::new(AtomicBool::new(false));
         let (stop, source) = (stopping.clone(), bridge.clone());
@@ -254,5 +291,100 @@ impl Drop for Monitor {
             let _ = thread.join();
         }
         self.bridge.set_echo(false);
+    }
+}
+
+/// Whether this system can send its own sound to the phone.
+pub const CAN_SHARE: bool = true;
+
+/// Speakers that make no sound, in use while the phone plays it instead.
+struct PhoneSpeakers {
+    module: String,
+    usual: String,
+}
+
+impl PhoneSpeakers {
+    fn create() -> Result<Self, String> {
+        unload(&[&format!("sink_name={PHONE} ")])?;
+        let usual = pactl(&["get-default-sink"])?;
+        let module = pactl(&[
+            "load-module",
+            "module-null-sink",
+            &format!("sink_name={PHONE}"),
+            &format!("rate={SAMPLE_RATE}"),
+            "channels=2",
+            "channel_map=stereo",
+            "sink_properties=device.description=OpenMic_Phone",
+        ])?;
+        let speakers = Self { module, usual };
+        let _ = pactl(&["set-sink-mute", PHONE, "0"]);
+        let _ = pactl(&["set-sink-volume", PHONE, "100%"]);
+        // Programs follow the default. Moving them one by one would tie them
+        // to a device, and they would ignore the next pair of headphones.
+        pactl(&["set-default-sink", PHONE])?;
+        Ok(speakers)
+    }
+}
+
+impl Drop for PhoneSpeakers {
+    fn drop(&mut self) {
+        // Unless the person chose something else meanwhile.
+        if pactl(&["get-default-sink"]).is_ok_and(|name| name == PHONE) {
+            let _ = pactl(&["set-default-sink", &self.usual]);
+        }
+        let _ = pactl(&["unload-module", &self.module]);
+    }
+}
+
+/// Sends what this computer plays to the phone.
+pub struct Speaker {
+    stopping: Arc<AtomicBool>,
+    /// The device being listened to.
+    sink: String,
+    _phone_only: Option<PhoneSpeakers>,
+}
+
+impl Speaker {
+    pub fn start(
+        speakers_too: bool,
+        send: impl Fn(&[u8]) + Send + 'static,
+        on_lost: impl FnOnce(String) + Send + 'static,
+    ) -> Result<Self, String> {
+        let phone_only = if speakers_too { None } else { Some(PhoneSpeakers::create()?) };
+        let sink = if speakers_too { pactl(&["get-default-sink"])? } else { PHONE.to_owned() };
+        let recording = Stream::open(Direction::Record, Some(&format!("{sink}.monitor")), c"Sound for the phone")?;
+        let mut packets = SpeakerPackets::new()?;
+        let stopping = Arc::new(AtomicBool::new(false));
+        let stop = stopping.clone();
+        // Never waited for: with its device gone, it may be stuck reading.
+        std::thread::Builder::new()
+            .name("openmic-speaker".into())
+            .spawn(move || {
+                let mut pcm = [0i16; FRAME * 2];
+                loop {
+                    let result = recording.read(&mut pcm);
+                    if stop.load(Relaxed) {
+                        return;
+                    }
+                    match result {
+                        Ok(()) => packets.send(&pcm, &send),
+                        Err(error) => return on_lost(error),
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Self { stopping, sink, _phone_only: phone_only })
+    }
+
+    /// Whether the sound now comes out of another device, such as headphones
+    /// that were just connected.
+    pub fn is_outdated(&self) -> bool {
+        self._phone_only.is_none() && pactl(&["get-default-sink"]).is_ok_and(|name| name != self.sink)
+    }
+}
+
+impl Drop for Speaker {
+    fn drop(&mut self) {
+        self.stopping.store(true, Relaxed);
     }
 }

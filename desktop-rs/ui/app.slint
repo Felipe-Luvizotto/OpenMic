@@ -259,6 +259,9 @@ export component AppWindow inherits Window {
     in property <bool> denoise: true;
     in property <bool> voice-only: true;
     in property <bool> testing;
+    in property <bool> can-share;
+    in property <bool> sharing;
+    in property <bool> speakers-too;
     in property <bool> autostart;
     in property <int> port: 45820;
     in property <string> addresses;
@@ -279,6 +282,7 @@ export component AppWindow inherits Window {
     callback volume-changed(int);
     callback denoise-toggled(bool);
     callback voice-only-toggled(bool);
+    callback speakers-too-toggled(bool);
     callback autostart-toggled(bool);
     callback port-edited(string) -> bool;
     callback unpair(string);
@@ -364,6 +368,26 @@ export component AppWindow inherits Window {
                     text: Lang.pt ? "Redução de ruído de fundo" : "Background noise reduction";
                     checked: root.denoise;
                     toggled(on) => { root.denoise-toggled(on); }
+                }
+            }
+
+            if root.sharing || (root.details && root.can-share): Card {
+                Heading {
+                    text: root.sharing
+                        ? (Lang.pt ? "O som deste PC está no celular" : "This computer's sound is on the phone")
+                        : (Lang.pt ? "Som deste PC no celular" : "This computer's sound on the phone");
+                    wrap: word-wrap;
+                }
+                if !root.sharing: Note {
+                    font-size: 12px;
+                    text: Lang.pt
+                        ? "Ligue pelo celular, em “Ouvir o som do PC”, depois de conectar."
+                        : "Turn it on from the phone, with “Listen to the computer”, once connected.";
+                }
+                Toggle {
+                    text: Lang.pt ? "Tocar também neste PC" : "Play on this computer too";
+                    checked: root.speakers-too;
+                    toggled(on) => { root.speakers-too-toggled(on); }
                 }
             }
 

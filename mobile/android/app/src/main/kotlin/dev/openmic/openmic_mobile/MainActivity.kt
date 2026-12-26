@@ -37,6 +37,7 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     private val channelName = "dev.openmic/wifi_lock"
     private var wifiLock: WifiManager.WifiLock? = null
+    private var speaker: SpeakerPlayer? = null
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,6 +84,23 @@ class MainActivity : FlutterActivity() {
                             AudioFormat.ENCODING_PCM_16BIT
                         )
                     )
+                }
+                "startSpeaker" -> {
+                    speaker?.stop()
+                    speaker = null
+                    try {
+                        val player = SpeakerPlayer(call.argument<Int>("sampleRate") ?: 48000)
+                        speaker = player
+                        result.success(player.floorMs)
+                    } catch (e: Exception) {
+                        result.error("no_speaker", e.message, null)
+                    }
+                }
+                "writeSpeaker" -> result.success(speaker?.write(call.arguments as ByteArray))
+                "stopSpeaker" -> {
+                    speaker?.stop()
+                    speaker = null
+                    result.success(null)
                 }
                 "appVersionCode" -> {
                     val info = packageManager.getPackageInfo(packageName, 0)
@@ -148,6 +166,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         UpdateReceiver.onFailure = null
+        speaker?.stop()
+        speaker = null
         releaseWifiLock()
         stopStreamingForegroundService()
         super.onDestroy()
