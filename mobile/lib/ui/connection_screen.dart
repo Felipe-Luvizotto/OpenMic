@@ -42,6 +42,9 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   final CredentialsStore _credentialsStore = const CredentialsStore();
   final SettingsStore _settingsStore = SettingsStore();
 
+  /// What the computer calls this phone.
+  static const String _deviceName = 'Android';
+
   RawDatagramSocket? _socket;
   // Set up once per socket and never cancelled until the socket itself
   // closes — repeatedly cancelling/re-listening on a RawDatagramSocket
@@ -472,8 +475,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
       final DeviceCredentials? credentials = _credentials;
       final Uint8List helloPacket = credentials != null
           ? Protocol.packHelloPaired(
-              credentials.deviceId, credentials.authToken, _deviceName())
-          : Protocol.packHello(_deviceName());
+              credentials.deviceId, credentials.authToken, _deviceName)
+          : Protocol.packHello(_deviceName);
       await _sendReliable(helloPacket, _serverAddress!, _serverPort);
 
       // Wait for response (challenge, ack, or pairing challenge)
@@ -779,20 +782,12 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         // take away more of the voice.
         noiseSuppress: false,
         // The default pauses for good as soon as anything else on the phone
-        // makes a sound. iOS does stop recording for calls: resume after.
-        audioInterruption: Platform.isIOS
-            ? AudioInterruptionMode.pauseResume
-            : AudioInterruptionMode.none,
+        // makes a sound.
+        audioInterruption: AudioInterruptionMode.none,
         streamBufferSize: captureBuffer,
         // Using the microphone of Bluetooth headphones puts them in call
         // mode, where music sounds like a phone line.
         androidConfig: AndroidRecordConfig(manageBluetooth: _listen == ListenState.off),
-        iosConfig: _listen == ListenState.off
-            ? const IosRecordConfig()
-            : const IosRecordConfig(categoryOptions: <IosAudioCategoryOption>[
-                IosAudioCategoryOption.defaultToSpeaker,
-                IosAudioCategoryOption.allowBluetoothA2DP,
-              ]),
       ),
     );
 
@@ -991,8 +986,6 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     await _letSleep();
     if (mounted) unawaited(_checkForUpdate());
   }
-
-  String _deviceName() => Platform.isIOS ? 'iPhone' : 'Android';
 
   // ------------------------------------------------------------------- view
 
