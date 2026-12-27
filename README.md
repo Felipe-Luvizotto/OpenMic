@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Tests](../../actions/workflows/tests.yml/badge.svg)](../../actions/workflows/tests.yml)
 
-Turn your Android or iPhone into a wireless microphone for Linux, Windows and Mac over your WiFi network — an actively maintained alternative to WoMic and AudioRelay. Free, with no time limit.
+Turn your Android phone into a wireless microphone for Linux, Windows and Mac over your WiFi network — an actively maintained alternative to WoMic and AudioRelay. Free, with no time limit.
 
 <p align="center">
   <img src="docs/images/desktop.png" alt="The desktop app, showing which program is using the microphone" height="420">
@@ -12,7 +12,7 @@ Turn your Android or iPhone into a wireless microphone for Linux, Windows and Ma
 </p>
 
 - **Desktop app** (Linux, Windows, macOS): provides a virtual microphone and receives the audio stream from your phone.
-- **Mobile app** (Android and iOS): captures your phone's microphone and streams it to the desktop app.
+- **Mobile app** (Android): captures your phone's microphone and streams it to the desktop app.
 
 The two apps find each other automatically on the same WiFi network (no need to type an IP address), though you can still enter one manually if automatic discovery doesn't work on your network.
 
@@ -66,9 +66,7 @@ The desktop app registers itself in your system's app launcher the first time it
 
 If your desktop environment has no system tray (some minimal Wayland setups), closing the window quits the app normally instead.
 
-## Installing on Android / iOS
-
-On Android:
+## Installing on Android
 
 1. Open OpenMic on the computer and click **Get the phone app**.
 2. Point the phone's camera at the code and open the link. The app downloads.
@@ -82,7 +80,7 @@ After installing, you can take that permission back from the browser: OpenMic ke
 
 While streaming, the Android app shows a persistent "OpenMic ativo" notification. This isn't optional — it runs a foreground service so Android doesn't suspend microphone capture when you lock your screen or switch apps. It goes away when you disconnect.
 
-iOS isn't distributed yet: signing and TestFlight need a paid Apple Developer account, which this project doesn't have. CI compiles the iOS app on every push, and you can build and install it yourself from a Mac with a free Apple ID — see [docs/ios-sideload.md](docs/ios-sideload.md).
+There is no iPhone version.
 
 ## While you're connected
 
@@ -129,7 +127,7 @@ Merge it to `main`; there is nothing to build or upload. A change under `desktop
 
 # Tutorial Português OpenMic 🇧🇷
 
-Transforme seu Android ou iPhone em um microfone sem fio para Linux, Windows e Mac pela sua rede WiFi — uma alternativa ao WoMic e AudioRelay mantida ativamente. Grátis e sem limite de tempo.
+Transforme seu celular Android em um microfone sem fio para Linux, Windows e Mac pela sua rede WiFi — uma alternativa ao WoMic e AudioRelay mantida ativamente. Grátis e sem limite de tempo.
 
 <p align="center">
   <img src="docs/images/desktop.png" alt="O app do computador, mostrando qual programa está usando o microfone" height="420">
@@ -138,7 +136,7 @@ Transforme seu Android ou iPhone em um microfone sem fio para Linux, Windows e M
 </p>
 
 - **App desktop** (Linux, Windows, macOS): fornece um microfone virtual e recebe o áudio transmitido pelo celular.
-- **App mobile** (Android e iOS): captura o microfone do celular e transmite para o app desktop.
+- **App mobile** (Android): captura o microfone do celular e transmite para o app desktop.
 
 Os dois apps se encontram automaticamente na mesma rede WiFi (sem precisar digitar IP), mas ainda dá pra digitar um manualmente caso a descoberta automática não funcione na sua rede.
 
@@ -192,9 +190,7 @@ O app desktop se registra sozinho no menu de aplicativos do sistema na primeira 
 
 Se o seu ambiente desktop não tiver bandeja do sistema (alguns setups mínimos de Wayland), fechar a janela encerra o app normalmente.
 
-## Instalando no Android / iOS
-
-No Android:
+## Instalando no Android
 
 1. Abra o OpenMic no computador e clique em **Baixar no celular**.
 2. Aponte a câmera do celular para o código e abra o link. O app é baixado.
@@ -208,7 +204,7 @@ As **atualizações** vêm de dentro do app: embaixo do microfone ele diz se voc
 
 Enquanto transmite, o app Android mostra uma notificação persistente "OpenMic ativo". Isso não é opcional — ela roda um serviço em foreground pra o Android não suspender a captura do microfone quando você trava a tela ou troca de app. Some quando você desconecta.
 
-O iOS ainda não é distribuído: assinar e publicar no TestFlight exige conta paga de Apple Developer, que o projeto não tem. O CI compila o app iOS em todo push, e você mesmo pode instalar pelo Mac com um Apple ID gratuito — veja [docs/ios-sideload.md](docs/ios-sideload.md).
+Não existe versão para iPhone.
 
 ## Enquanto estiver conectado
 
