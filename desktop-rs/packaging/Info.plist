@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>OpenMic</string>
+<key>CFBundleIdentifier</key><string>dev.openmic.desktop</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSAudioCaptureUsageDescription</key><string>Plays this computer's sound on your phone, when you ask for it there.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Receives the microphone audio from your phone.</string>
+</dict></plist>

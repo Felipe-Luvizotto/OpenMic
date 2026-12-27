@@ -19,7 +19,7 @@ void main() {
     bool updateReady = true,
     String? updateLabel,
     String? versionNote,
-    ListenState? listen,
+    ListenState listen = ListenState.off,
     bool updating = false,
   }) async {
     final List<String> events = <String>[];
@@ -93,8 +93,6 @@ void main() {
     expect(events, <String>['listen false']);
 
     await show(tester, ConnectionStatus.disconnected, listen: ListenState.off);
-    expect(find.text(Strings.tr('listen')), findsNothing);
-    await show(tester, ConnectionStatus.streaming);
     expect(find.text(Strings.tr('listen')), findsNothing);
   });
 

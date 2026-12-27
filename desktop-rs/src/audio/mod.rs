@@ -10,6 +10,14 @@ mod cable;
 #[cfg(not(target_os = "linux"))]
 pub use cable::*;
 
+#[cfg(any(not(target_os = "linux"), test))]
+#[allow(dead_code)] // each system uses only a part of it
+mod flow;
+#[cfg(not(target_os = "linux"))]
+mod share;
+#[cfg(not(target_os = "linux"))]
+pub use share::{can_share, clean_up, Speaker};
+
 mod listeners;
 pub use listeners::{listeners, Listener};
 
@@ -22,14 +30,12 @@ pub enum Failure {
 
 /// What the phone plays, packed and ready to send. Every packet goes twice,
 /// the copy together with the next one, as the phone does with the voice.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 struct SpeakerPackets {
     encoder: crate::codec::Encoder,
     sequence: u32,
     previous: Option<Vec<u8>>,
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 impl SpeakerPackets {
     fn new() -> Result<Self, String> {
         Ok(Self { encoder: crate::codec::Encoder::new()?, sequence: 0, previous: None })

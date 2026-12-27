@@ -20,6 +20,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: mobile
@@ -47,3 +48,9 @@ jobs:
           pod install
 
       - run: flutter build ios --no-codesign --simulator
+
+      - name: Play sound on a simulated iPhone
+        run: |
+          phone="$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')"
+          xcodebuild test -quiet -workspace ios/Runner.xcworkspace -scheme Runner \
+            -destination "platform=iOS Simulator,id=$phone" CODE_SIGNING_ALLOWED=NO

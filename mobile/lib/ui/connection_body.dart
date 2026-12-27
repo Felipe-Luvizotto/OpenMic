@@ -31,8 +31,8 @@ class ConnectionBody extends StatelessWidget {
     required this.onMicVolume,
     required this.onMicVolumeEnd,
     required this.onBitrateChanged,
-    this.listen,
-    this.onListen,
+    required this.listen,
+    required this.onListen,
     this.updateReady = false,
     this.updateLabel,
     this.versionNote,
@@ -56,9 +56,8 @@ class ConnectionBody extends StatelessWidget {
   final ValueChanged<int> onMicVolumeEnd;
   final ValueChanged<int> onBitrateChanged;
 
-  /// Null where the computer's sound can't be played.
-  final ListenState? listen;
-  final ValueChanged<bool>? onListen;
+  final ListenState listen;
+  final ValueChanged<bool> onListen;
 
   /// Whether there is a newer version, which makes the button stand out.
   final bool updateReady;
@@ -107,7 +106,8 @@ class ConnectionBody extends StatelessWidget {
             if (status == ConnectionStatus.streaming) ...<Widget>[
               const SizedBox(height: 28),
               _micVolume(),
-              if (listen != null) ...<Widget>[const SizedBox(height: 12), _listen(listen!)],
+              const SizedBox(height: 12),
+              _listen(),
             ],
             if (_canConnect) ...<Widget>[
               if (updateLabel != null) ..._update(context),
@@ -126,12 +126,12 @@ class ConnectionBody extends StatelessWidget {
     );
   }
 
-  Widget _listen(ListenState state) {
+  Widget _listen() {
     return SwitchListTile(
       contentPadding: EdgeInsets.zero,
       secondary: const Icon(Icons.headphones),
       title: Text(Strings.tr('listen')),
-      subtitle: Text(Strings.tr(switch (state) {
+      subtitle: Text(Strings.tr(switch (listen) {
         ListenState.off => 'listen_hint',
         ListenState.starting => 'status_connecting',
         ListenState.playing => 'listen_headphones',
@@ -139,7 +139,7 @@ class ConnectionBody extends StatelessWidget {
         ListenState.unsupported => 'listen_unsupported',
         ListenState.outdated => 'listen_outdated',
       })),
-      value: state != ListenState.off,
+      value: listen != ListenState.off,
       onChanged: onListen,
     );
   }

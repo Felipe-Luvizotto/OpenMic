@@ -260,6 +260,7 @@ export component AppWindow inherits Window {
     in property <bool> voice-only: true;
     in property <bool> testing;
     in property <bool> can-share;
+    in property <bool> on-mac;
     in property <bool> sharing;
     in property <bool> speakers-too;
     in property <bool> autostart;
@@ -383,6 +384,12 @@ export component AppWindow inherits Window {
                     text: Lang.pt
                         ? "Ligue pelo celular, em “Ouvir o som do PC”, depois de conectar."
                         : "Turn it on from the phone, with “Listen to the computer”, once connected.";
+                }
+                if root.sharing && root.on-mac: Note {
+                    font-size: 12px;
+                    text: Lang.pt
+                        ? "Sem som no celular? Permita o OpenMic em Ajustes do Sistema > Privacidade e Segurança > Gravação de Tela e Áudio do Sistema."
+                        : "No sound on the phone? Allow OpenMic in System Settings > Privacy & Security > Screen & System Audio Recording.";
                 }
                 Toggle {
                     text: Lang.pt ? "Tocar também neste PC" : "Play on this computer too";

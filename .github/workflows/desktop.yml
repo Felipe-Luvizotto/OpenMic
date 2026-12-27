@@ -71,6 +71,25 @@ jobs:
           brew install blackhole-2ch
           sudo killall coreaudiod
 
+      - name: Allow recording the computer's sound (macOS)
+        if: runner.os == 'macOS'
+        # The question nobody could answer here. Whatever these machines allow
+        # to use the microphone may also record the sound.
+        shell: sudo python3 {0}
+        run: |
+          import glob, sqlite3, subprocess
+          tail = "Library/Application Support/com.apple.TCC/TCC.db"
+          for path in ["/" + tail, *glob.glob("/Users/*/" + tail)]:
+              with sqlite3.connect(path) as db:
+                  names = [column[1] for column in db.execute("PRAGMA table_info(access)")]
+                  rows = db.execute("SELECT * FROM access WHERE service = 'kTCCServiceMicrophone'").fetchall()
+                  print(path, [row[names.index("client")] for row in rows])
+                  for row in rows:
+                      row = list(row)
+                      row[names.index("service")] = "kTCCServiceAudioCapture"
+                      db.execute(f"INSERT OR REPLACE INTO access VALUES ({','.join('?' * len(row))})", row)
+          subprocess.run(["killall", "tccd"])
+
       - name: Install the virtual cable (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -101,11 +120,17 @@ jobs:
       - run: cargo build --release
 
       - if: matrix.os == 'macos-26'
-        run: otool -l target/release/openmic | grep -E 'minos 11\.0$'
+        run: |
+          otool -l target/release/openmic | grep -E 'minos 11\.0$'
+          # Named by the program itself, these would keep it from opening
+          # before macOS 14.2, which brought them.
+          if nm -u target/release/openmic | grep ProcessTap; then exit 1; fi
+          otool -s __TEXT __info_plist target/release/openmic | grep -q __info_plist
 
       - run: cargo clippy --release --all-targets -- -D warnings
 
-      - run: cargo test --release
+      - run: cargo test --release -- --nocapture
+        timeout-minutes: 20
         env:
           OPENMIC_TEST_CABLE: "1"
 

@@ -137,8 +137,10 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   Future<void> _explainUpdatesOnce() async {
     // Whoever built number 1 themselves gets no updates.
     if ((await appVersionCode() ?? 0) <= 1 || await canInstallUpdates()) return;
-    if (!await takeFirstExplanation() || !mounted) return;
-    if (await _explainUpdates()) await openInstallPermission();
+    if (await isPermissionExplained() || !mounted) return;
+    final bool agreed = await _explainUpdates();
+    await rememberPermissionExplained();
+    if (agreed) await openInstallPermission();
   }
 
   Future<bool> _explainUpdates() => explainUpdatePermission(context, onSeeCode: () => openUrl(sourceUrl));
@@ -785,6 +787,12 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         // Using the microphone of Bluetooth headphones puts them in call
         // mode, where music sounds like a phone line.
         androidConfig: AndroidRecordConfig(manageBluetooth: _listen == ListenState.off),
+        iosConfig: _listen == ListenState.off
+            ? const IosRecordConfig()
+            : const IosRecordConfig(categoryOptions: <IosAudioCategoryOption>[
+                IosAudioCategoryOption.defaultToSpeaker,
+                IosAudioCategoryOption.allowBluetoothA2DP,
+              ]),
       ),
     );
 
@@ -1025,7 +1033,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         muted: _muted,
         onMute: () => setState(() => _muted = !_muted),
         onStop: _disconnectByUser,
-        listen: Platform.isAndroid ? _listen : null,
+        listen: _listen,
         onListen: _onListen,
         micVolume: _micVolume,
         onMicVolume: (int percent) => setState(() => _micVolume = percent),
