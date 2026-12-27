@@ -45,14 +45,14 @@ const String _startedKey = 'update_started';
 
 const String _explainedKey = 'install_explained';
 
-/// Whether the permission to install updates still has to be explained. True
-/// only once: whoever said "not now" is asked again when updating.
-Future<bool> takeFirstExplanation() async {
-  final SharedPreferences prefs = await SharedPreferences.getInstance();
-  if (prefs.getBool(_explainedKey) ?? false) return false;
-  await prefs.setBool(_explainedKey, true);
-  return true;
-}
+/// Whether the person has already answered why this app installs updates.
+/// Whoever said "not now" is asked again when updating.
+Future<bool> isPermissionExplained() async =>
+    (await SharedPreferences.getInstance()).getBool(_explainedKey) ?? false;
+
+/// Only after an answer: Android may start the app over while it is asked.
+Future<void> rememberPermissionExplained() async =>
+    (await SharedPreferences.getInstance()).setBool(_explainedKey, true);
 
 /// Android may close the app when the person allows it to install updates.
 /// Remembering that one had started lets the app go on where it was.

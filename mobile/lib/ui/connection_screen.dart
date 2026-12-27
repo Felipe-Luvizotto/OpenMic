@@ -137,8 +137,10 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   Future<void> _explainUpdatesOnce() async {
     // Whoever built number 1 themselves gets no updates.
     if ((await appVersionCode() ?? 0) <= 1 || await canInstallUpdates()) return;
-    if (!await takeFirstExplanation() || !mounted) return;
-    if (await _explainUpdates()) await openInstallPermission();
+    if (await isPermissionExplained() || !mounted) return;
+    final bool agreed = await _explainUpdates();
+    await rememberPermissionExplained();
+    if (agreed) await openInstallPermission();
   }
 
   Future<bool> _explainUpdates() => explainUpdatePermission(context, onSeeCode: () => openUrl(sourceUrl));
