@@ -119,6 +119,7 @@ type New = unsafe extern "C" fn(
 ) -> *mut c_void;
 type Write = unsafe extern "C" fn(*mut c_void, *const c_void, usize, *mut c_int) -> c_int;
 type Read = unsafe extern "C" fn(*mut c_void, *mut c_void, usize, *mut c_int) -> c_int;
+type Drain = unsafe extern "C" fn(*mut c_void, *mut c_int) -> c_int;
 type Free = unsafe extern "C" fn(*mut c_void);
 type StrError = unsafe extern "C" fn(c_int) -> *const c_char;
 
@@ -128,6 +129,7 @@ struct Stream {
     stream: *mut c_void,
     write: Write,
     read: Read,
+    drain: Drain,
     free: Free,
     strerror: StrError,
     _library: Library,
@@ -154,6 +156,7 @@ impl Stream {
             let new: New = *library.get(b"pa_simple_new\0").map_err(|e| e.to_string())?;
             let write: Write = *library.get(b"pa_simple_write\0").map_err(|e| e.to_string())?;
             let read: Read = *library.get(b"pa_simple_read\0").map_err(|e| e.to_string())?;
+            let drain: Drain = *library.get(b"pa_simple_drain\0").map_err(|e| e.to_string())?;
             let free: Free = *library.get(b"pa_simple_free\0").map_err(|e| e.to_string())?;
             let strerror: StrError = *library.get(b"pa_strerror\0").map_err(|e| e.to_string())?;
             let per_ms = SAMPLE_RATE * 2 * u32::from(channels) / 1000;
@@ -174,7 +177,7 @@ impl Stream {
             if stream.is_null() {
                 return Err(CStr::from_ptr(strerror(error)).to_string_lossy().into_owned());
             }
-            Ok(Self { stream, write, read, free, strerror, _library: library })
+            Ok(Self { stream, write, read, drain, free, strerror, _library: library })
         }
     }
 
@@ -249,6 +252,20 @@ impl Drop for Output {
             let _ = thread.join();
         }
     }
+}
+
+/// Says by ear that the microphone was muted, or no longer is.
+pub fn play_chime(muted: bool) {
+    std::thread::spawn(move || {
+        // It would go into the microphone.
+        if pactl(&["get-default-sink"]).is_ok_and(|name| name == SINK) {
+            return;
+        }
+        let Ok(speakers) = Stream::open(Direction::Play, None, c"Mute") else { return };
+        if speakers.write(&super::chime(muted)).is_ok() {
+            unsafe { (speakers.drain)(speakers.stream, null_mut()) };
+        }
+    });
 }
 
 /// Plays the microphone on this computer's speakers, to test it.

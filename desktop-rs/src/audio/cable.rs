@@ -138,6 +138,40 @@ impl Drop for Monitor {
     }
 }
 
+/// Says by ear that the microphone was muted, or no longer is.
+pub fn play_chime(muted: bool) {
+    std::thread::spawn(move || {
+        let speakers = cpal::default_host().default_output_device()?;
+        // It would go into the microphone.
+        if choose(&[speakers.description().ok()?.name().to_owned()]).is_some() {
+            return None;
+        }
+        let rate = speakers.default_output_config().ok()?.sample_rate();
+        let config = StreamConfig { channels: 2, sample_rate: rate, buffer_size: BufferSize::Default };
+        let mut stretch = Stretch::new(rate);
+        let samples = std::cell::RefCell::new(super::chime(muted).into_iter());
+        let stream = speakers
+            .build_output_stream(
+                config,
+                move |out: &mut [i16], _| {
+                    let refill = |more: &mut [i16]| {
+                        let mut samples = samples.borrow_mut();
+                        more.iter_mut().for_each(|sample| *sample = samples.next().unwrap_or(0));
+                    };
+                    for pair in out.as_chunks_mut::<2>().0 {
+                        *pair = [stretch.next(refill); 2];
+                    }
+                },
+                |_| {},
+                None,
+            )
+            .ok()?;
+        stream.play().ok()?;
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        Some(())
+    });
+}
+
 /// Turns the app's sample rate into another, in straight lines between
 /// samples, which is plenty to check a voice.
 struct Stretch {

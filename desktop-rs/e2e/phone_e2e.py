@@ -17,6 +17,7 @@ import io
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -178,10 +179,17 @@ class Phone:
 
     def submit(self, index: int, value: str) -> None:
         """Type into a field and press the keyboard's action key."""
-        fields = [n for n in self._nodes() if n.get("class") == "android.widget.EditText"]
-        self._tap(fields[index])
+        def field():
+            return [n for n in self._nodes() if n.get("class") == "android.widget.EditText"][index]
+
+        self._tap(field())
         time.sleep(1)
         adb("shell", "input", "text", value)
+        # A busy emulator takes seconds for every letter.
+        deadline = time.monotonic() + 60
+        while value not in f"{field().get('text')}\n{field().get('content-desc')}":
+            assert time.monotonic() < deadline, f"typed {value}, but the field has {field().get('text')!r}"
+            time.sleep(1)
         adb("shell", "input", "keyevent", "KEYCODE_ENTER")
         time.sleep(1)
 
@@ -210,6 +218,9 @@ class Desktop:
         assert self._app.wait(15) == 0, "the desktop app did not close cleanly"
         modules = subprocess.check_output(["pactl", "list", "short", "modules"], text=True)
         assert "OpenMic" not in modules, "the virtual microphone was left behind"
+
+    def command(self, name: str) -> None:
+        subprocess.run([PROGRAM, name], env=self._env, check=True, timeout=10)
 
     def kill(self) -> None:
         if self._app is not None:
@@ -483,6 +494,20 @@ def main() -> None:
         phone.tap("^Unmute$")
         wait_for_beeps(15)
 
+        log("Muting from the computer")
+        desktop.command("mute")
+        phone.wait_text("^Muted$", 10)
+        time.sleep(1)
+        assert beeps_in(record(3)) == 0, "still audible while muted from the computer"
+        screenshot("muted-by-computer")
+        phone.tap("^Unmute$")
+        wait_for_beeps(15)
+        desktop.command("mute")  # so it knows it was unmuted on the phone
+        phone.wait_text("^Muted$", 10)
+        desktop.command("mute")
+        phone.wait_text("On air", 10)
+        wait_for_beeps(15)
+
         log("Microphone volume")
         usual = loudness()
         phone.slide(to_end=False)
@@ -556,6 +581,23 @@ def main() -> None:
         phone.wait_text("On air")  # without pairing or asking anything again
         wait_for_beeps(30)
         screenshot("updated")
+
+        log("Connecting by itself")
+        phone.tap("^Disconnect$")
+        phone.tap(re.escape(socket.gethostname().split(".")[0]))
+        phone.wait_text("On air")
+        phone.tap("Listen to the computer")
+        phone.wait_text("Use headphones")
+        adb("shell", "am", "force-stop", PACKAGE)
+        time.sleep(3)
+        adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+        phone.wait_text("On air")  # nothing was tapped
+        phone.wait_text("Use headphones")
+        wait_for_beeps(30)
+        screenshot("by-itself")
+        phone.tap("^Disconnect$")
+        time.sleep(8)
+        assert "On air" not in phone.texts(), "connected again after disconnecting"
         desktop.close()
         log("Everything works")
     except Exception:

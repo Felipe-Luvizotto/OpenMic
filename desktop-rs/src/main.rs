@@ -10,11 +10,12 @@ use std::time::Duration;
 /// Held by the copy that is running; a message here brings its window back.
 const DOORBELL: (Ipv4Addr, u16) = (Ipv4Addr::LOCALHOST, 45_821);
 
-fn ring() -> bool {
+/// Tells the copy that is running to do something. False if there is none.
+fn ring(message: &[u8]) -> bool {
     let Ok(socket) = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)) else { return false };
     let _ = socket.set_read_timeout(Some(Duration::from_millis(500)));
     let mut answer = [0; 16];
-    socket.send_to(b"openmic-show", DOORBELL).is_ok()
+    socket.send_to(message, DOORBELL).is_ok()
         && socket.recv(&mut answer).is_ok_and(|size| &answer[..size] == b"openmic-ok")
 }
 
@@ -23,11 +24,15 @@ fn answer_the_door(socket: UdpSocket) {
         let mut message = [0; 32];
         loop {
             match socket.recv_from(&mut message) {
-                Ok((size, from)) if &message[..size] == b"openmic-show" => {
+                Ok((size, from)) => {
+                    let action = match &message[..size] {
+                        b"openmic-show" => app::App::show,
+                        b"openmic-mute" => app::App::toggle_mute,
+                        _ => continue,
+                    };
                     let _ = socket.send_to(b"openmic-ok", from);
-                    app::later(app::App::show);
+                    app::later(action);
                 }
-                Ok(_) => {}
                 Err(_) => std::thread::sleep(Duration::from_millis(200)),
             }
         }
@@ -44,10 +49,12 @@ fn command(name: &str) -> Result<(), String> {
             println!("{}", if updater::update()? { "Updated." } else { "OpenMic is already up to date." });
             Ok(())
         }
+        "mute" if ring(b"openmic-mute") => Ok(()),
+        "mute" => Err("OpenMic is not open".into()),
         "check" => system::check(),
         "integrate" => system::integrate().map_err(|error| error.to_string()),
         "uninstall" => updater::uninstall(),
-        _ => Err("usage: openmic [update | uninstall]".into()),
+        _ => Err("usage: openmic [mute | update | uninstall]".into()),
     }
 }
 
@@ -68,7 +75,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     match UdpSocket::bind(DOORBELL) {
         Ok(socket) => answer_the_door(socket),
-        Err(_) if ring() => return Ok(()),
+        Err(_) if ring(b"openmic-show") => return Ok(()),
         Err(_) => {} // some other program has the port: do without
     }
     let hidden = std::env::args().any(|argument| argument == "--hidden");

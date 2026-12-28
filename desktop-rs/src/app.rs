@@ -6,6 +6,7 @@
 use openmic::audio::{self, Failure, Listener, Monitor, Output, Speaker};
 use openmic::bridge::{Bridge, Stats};
 use openmic::discovery::Advertiser;
+use openmic::hotkey::{self, Shortcut};
 use openmic::protocol::{SHARE_FAILED, SHARE_ON, SHARE_STARTING, SHARE_UNSUPPORTED};
 use openmic::server::{Event, Server};
 use openmic::store::{config_dir, Pairings, Settings};
@@ -81,6 +82,10 @@ pub struct App {
     speaker: Option<Speaker>,
     /// Whether it should.
     phone_listens: bool,
+    /// Set while a key mutes the microphone.
+    mute_key: Option<hotkey::Listener>,
+    /// Why it doesn't, if it should.
+    mute_key_problem: String,
     state: State,
     error: String,
     cable_missing: bool,
@@ -123,6 +128,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
         if !hidden || app.tray.is_none() {
             app.show();
         }
+        app.listen_for_mute_key();
         if app.settings.active {
             app.turn_on();
         }
@@ -136,6 +142,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
         app.settings.save();
         app.test = None;
         app.speaker = None;
+        app.mute_key = None;
         app.running = None;
         app.window = None;
         app.tray = None;
@@ -162,6 +169,8 @@ impl App {
             test: None,
             speaker: None,
             phone_listens: false,
+            mute_key: None,
+            mute_key_problem: String::new(),
             state: State::Off,
             error: String::new(),
             cable_missing: false,
@@ -215,6 +224,16 @@ impl App {
         window.on_volume_changed(|percent| with(|app| app.set_volume(percent)));
         window.on_denoise_toggled(|on| with(|app| app.set_denoise(on)));
         window.on_voice_only_toggled(|on| with(|app| app.set_voice_only(on)));
+        window.on_mute_key_typed(|text, ctrl, alt, shift, meta| {
+            // Slint calls Command "control" on a Mac, and Control "meta".
+            let (ctrl, meta) = if cfg!(target_os = "macos") { (meta, ctrl) } else { (ctrl, meta) };
+            let shortcut = Shortcut::from_typed(&text, hotkey::Modifiers { ctrl, alt, shift, meta });
+            if let Some(shortcut) = shortcut {
+                later(move |app| app.set_mute_key(shortcut.to_string()));
+            }
+            shortcut.is_some()
+        });
+        window.on_mute_key_cleared(|| with(|app| app.set_mute_key(String::new())));
         window.on_speakers_too_toggled(|on| with(|app| app.set_speakers_too(on)));
         window.on_autostart_toggled(|on| with(|app| app.set_autostart(on)));
         window.on_port_edited(|text| {
@@ -237,6 +256,7 @@ impl App {
                 app.show_phones();
             })
         });
+        window.on_toggle_mute(|| with(App::toggle_mute));
         window.on_toggle_test(|| with(App::toggle_test));
         window.on_get_cable(|| system::open_link(audio::CABLE_URL));
         window.on_update(|| with(App::update));
@@ -376,6 +396,46 @@ impl App {
         }
     }
 
+    /// From the button, the shortcut or the `openmic mute` command.
+    pub fn toggle_mute(&mut self) {
+        if matches!(self.state, State::Connected(_)) {
+            audio::play_chime(self.bridge.toggle_mute());
+            self.show_state();
+        }
+    }
+
+    fn set_mute_key(&mut self, key: String) {
+        self.settings.mute_key = key;
+        self.save_soon();
+        self.listen_for_mute_key();
+        self.show_state();
+    }
+
+    fn listen_for_mute_key(&mut self) {
+        self.mute_key = None; // the old one first, or they could clash
+        self.mute_key_problem.clear();
+        let Some(shortcut) = Shortcut::parse(&self.settings.mute_key) else { return };
+        let on_problem = |problem| later(move |app| app.mute_key_failed(problem));
+        match hotkey::Listener::start(shortcut, || later(App::toggle_mute), on_problem) {
+            Ok(listener) => self.mute_key = Some(listener),
+            Err(problem) => self.mute_key_failed(problem),
+        }
+    }
+
+    fn mute_key_failed(&mut self, problem: hotkey::Problem) {
+        self.mute_key = None;
+        self.mute_key_problem = match problem {
+            hotkey::Problem::Unsupported => self.say(
+                "This desktop doesn't let programs hear keys. Make a shortcut in its settings that runs: openmic mute",
+                "Este sistema não deixa os programas ouvirem teclas. Crie um atalho nos ajustes dele que rode: openmic mute",
+            ),
+            hotkey::Problem::Other(error) => {
+                self.say(&format!("It is not working: {error}"), &format!("Não está funcionando: {error}"))
+            }
+        };
+        self.show_state();
+    }
+
     /// Starts or stops sending this computer's sound, as the phone asked.
     fn share_sound(&mut self) {
         self.speaker = None; // first, as it gives the usual speakers back
@@ -455,6 +515,7 @@ impl App {
                 self.set_state(State::Connected(name));
                 self.show_phones();
             }
+            Event::Muted => self.show_state(),
             Event::Listening(on) => {
                 self.phone_listens = on;
                 self.share_sound();
@@ -516,6 +577,9 @@ impl App {
     }
 
     fn every_ten_seconds(&mut self) {
+        if let Some(mute_key) = &self.mute_key {
+            mute_key.refresh();
+        }
         self.watch_tray();
         // The system's audio may start after this app does, or restart.
         if self.settings.active && self.running.is_none() && !self.cable_missing {
@@ -685,6 +749,7 @@ impl App {
     fn show_state(&mut self) {
         let Some(window) = &self.window else { return };
         let stats = self.bridge.stats();
+        let muted = self.bridge.mute().on;
         let microphone = self.running.as_ref().map_or("", |running| running.output.microphone);
         let first = self.addresses.first().map_or("?".to_owned(), Ipv4Addr::to_string);
         let (status, hint) = match &self.state {
@@ -707,6 +772,10 @@ impl App {
                     "O celular parou de enviar. Confira o WiFi e o app.",
                 ),
             ),
+            State::Connected(name) if muted => (
+                self.say(&format!("Muted: {name}"), &format!("Mudo: {name}")),
+                self.say("Nobody hears you", "Ninguém está te ouvindo"),
+            ),
             State::Connected(name) => (
                 self.say(&format!("On air: {name}"), &format!("No ar: {name}")),
                 self.who_is_listening(microphone),
@@ -721,6 +790,9 @@ impl App {
         });
         window.set_error(text(self.error.clone()));
         window.set_sharing(self.speaker.is_some());
+        window.set_muted(muted);
+        window.set_mute_key(text(self.settings.mute_key.clone()));
+        window.set_mute_key_problem(text(self.mute_key_problem.clone()));
         window.set_testing(self.test.is_some());
         window.set_need_cable(self.cable_missing);
         window.set_can_update(updater::is_managed());

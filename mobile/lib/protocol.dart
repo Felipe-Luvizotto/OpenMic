@@ -26,6 +26,9 @@ class Protocol {
   /// The computer's sound: like [audioOpus], in stereo, towards the phone.
   static const int speaker = 0x0B;
 
+  /// Both ways: how often the mute was changed, and whether it is on.
+  static const int mute = 0x0C;
+
   /// BYE reason: another phone took over the microphone.
   static const int byeReplaced = 0x01;
 
@@ -116,6 +119,14 @@ class Protocol {
 
   static Uint8List packListen(bool on) => Uint8List.fromList(<int>[listen, if (on) 1 else 0]);
 
+  static Uint8List packMute(int version, bool on) {
+    final Uint8List packet = Uint8List(6);
+    packet[0] = mute;
+    packet.buffer.asByteData().setUint32(1, version, Endian.big);
+    packet[5] = on ? 1 : 0;
+    return packet;
+  }
+
   static Uint8List packBye() {
     return Uint8List.fromList([bye]);
   }
@@ -192,6 +203,13 @@ class Protocol {
       case listening:
         if (packet.length < 2) return null;
         return {'type': listening, 'state': packet[1]};
+      case mute:
+        if (packet.length < 6) return null;
+        return {
+          'type': mute,
+          'version': packet.buffer.asByteData(packet.offsetInBytes).getUint32(1, Endian.big),
+          'on': packet[5] != 0,
+        };
       case speaker:
         if (packet.length < 6) return null;
         return {

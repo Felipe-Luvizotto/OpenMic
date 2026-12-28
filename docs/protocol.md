@@ -19,6 +19,7 @@ Every packet starts with a 1-byte type tag.
 | `PAIR_RESP` | 0x05  | the same 6-digit PIN, echoed back (ASCII) |
 | `PAIR_ACK`  | 0x06  | device_id (16B) + auth_token (16B) |
 | `KEEPALIVE` | 0x08  | (empty), desktop → phone |
+| `MUTE`      | 0x0C  | both ways: 4-byte big-endian count of changes + `0x01` muted or `0x00` not |
 | `LISTEN`    | 0x09  | phone → desktop: `0x01` = send me the computer's sound, `0x00` = stop |
 | `LISTENING` | 0x0A  | the answer: `0x01` = on, `0x02` = failed, will try again, `0x03` = this system can't yet |
 | `SPEAKER`   | 0x0B  | desktop → phone: 4-byte big-endian sequence number + Opus-encoded stereo frame |
@@ -67,6 +68,14 @@ Windows and macOS can record every program except OpenMic itself, before the vol
 speakers: Windows by "process loopback", with the speakers muted meanwhile, and macOS by a
 "process tap", which keeps the other programs silent by itself. Both only hand over sound while
 something plays, so the desktop fills in the silence.
+
+## Mute
+
+Either side can mute. Each keeps how many times the mute was changed and what it is now; a change
+adds one, and whoever hears a higher count adopts it. The desktop repeats its own with every
+`KEEPALIVE`, and a phone that knows better answers with its own, so both agree even if packets are
+lost. While muted the phone sends silence, and the desktop plays silence whatever arrives. `BYE`
+starts the count over.
 
 ## Ordering, loss and jitter
 

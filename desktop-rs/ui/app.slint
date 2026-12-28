@@ -154,6 +154,49 @@ component Toggle inherits Rectangle {
     }
 }
 
+/// Shows a key, and takes the next one pressed after a click.
+component KeyField inherits Rectangle {
+    in property <string> key;
+    out property <bool> waiting;
+    callback typed(string, bool, bool, bool, bool) -> bool;
+    height: 36px;
+    min-width: max(120px, label.preferred-width + 28px);
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.waiting || touch.has-hover ? Theme.accent : Theme.border;
+    background: Theme.window;
+    accessible-role: button;
+    accessible-label: (Lang.pt ? "Tecla de mudo: " : "Mute key: ") + label.text;
+    accessible-action-default => { root.wait(); }
+    function wait() { root.waiting = true; focus.focus(); }
+    label := Label {
+        text: root.waiting ? (Lang.pt ? "Aperte a tecla..." : "Press the key...")
+            : root.key != "" ? root.key : (Lang.pt ? "Nenhuma" : "None");
+        horizontal-alignment: center;
+        color: root.waiting || root.key == "" ? Theme.muted : Theme.text;
+        width: 100%;
+        height: 100%;
+    }
+    focus := FocusScope {
+        changed has-focus => { if (!self.has-focus) { root.waiting = false; } }
+        key-pressed(event) => {
+            if (!root.waiting) {
+                if (event.text == " " || event.text == Key.Return) { root.wait(); return accept; }
+                return reject;
+            }
+            if (event.text == Key.Escape || root.typed(event.text, event.modifiers.control, event.modifiers.alt,
+                                                       event.modifiers.shift, event.modifiers.meta)) {
+                root.waiting = false;
+            }
+            accept
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.wait(); }
+    }
+}
+
 component VolumeSlider inherits Rectangle {
     in property <int> value;
     in property <int> maximum: 500;
@@ -259,6 +302,9 @@ export component AppWindow inherits Window {
     in property <bool> denoise: true;
     in property <bool> voice-only: true;
     in property <bool> testing;
+    in property <bool> muted;
+    in property <string> mute-key;
+    in property <string> mute-key-problem;
     in property <bool> can-share;
     in property <bool> on-mac;
     in property <bool> sharing;
@@ -280,6 +326,9 @@ export component AppWindow inherits Window {
     callback toggle-mic;
     callback get-cable;
     callback toggle-test;
+    callback toggle-mute;
+    callback mute-key-typed(string, bool, bool, bool, bool) -> bool;
+    callback mute-key-cleared;
     callback volume-changed(int);
     callback denoise-toggled(bool);
     callback voice-only-toggled(bool);
@@ -325,7 +374,7 @@ export component AppWindow inherits Window {
             Card {
                 HorizontalLayout {
                     alignment: center;
-                    MicButton { on: root.on; clicked => { root.toggle-mic(); } }
+                    MicButton { on: root.on && !root.muted; clicked => { root.toggle-mic(); } }
                 }
                 Heading { text: root.status; font-size: 20px; horizontal-alignment: center; wrap: word-wrap; }
                 if root.pin != "": Heading {
@@ -344,6 +393,12 @@ export component AppWindow inherits Window {
                 if root.connected: Note { text: root.quality; horizontal-alignment: center; }
                 if root.connected: HorizontalLayout {
                     alignment: center;
+                    spacing: 10px;
+                    PushButton {
+                        background: root.muted ? Theme.accent : transparent;
+                        text: root.muted ? (Lang.pt ? "Ativar" : "Unmute") : (Lang.pt ? "Mudo" : "Mute");
+                        clicked => { root.toggle-mute(); }
+                    }
                     PushButton {
                         text: root.testing
                             ? (Lang.pt ? "Parar teste" : "Stop testing")
@@ -430,6 +485,28 @@ export component AppWindow inherits Window {
                 if root.phones.length > 1: PushButton {
                     text: Lang.pt ? "Remover todos" : "Remove all";
                     clicked => { root.confirming = true; }
+                }
+            }
+
+            if root.details: Card {
+                HorizontalLayout {
+                    spacing: 10px;
+                    Label { text: Lang.pt ? "Tecla de mudo" : "Mute key"; horizontal-stretch: 1; }
+                    KeyField {
+                        key: root.mute-key;
+                        typed(text, ctrl, alt, shift, meta) => { return root.mute-key-typed(text, ctrl, alt, shift, meta); }
+                    }
+                    if root.mute-key != "": PushButton {
+                        text: Lang.pt ? "Limpar" : "Clear";
+                        clicked => { root.mute-key-cleared(); }
+                    }
+                }
+                if root.mute-key-problem != "": Note { text: root.mute-key-problem; color: Theme.error; }
+                Note {
+                    font-size: 12px;
+                    text: Lang.pt
+                        ? "Muta e ativa com qualquer janela aberta, até em jogos. Prefira uma que não escreva nada, como F9 ou Pause. Sem tecla, o atalho não existe."
+                        : "Mutes and unmutes whatever window is open, games too. Prefer one that writes nothing, such as F9 or Pause. With no key, there is no shortcut.";
                 }
             }
 
