@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xinput::{ConnectionExt as _, Device, EventMask, XIEventMask};
-use x11rb::protocol::xproto::{ConnectionExt as _, KeyButMask};
+use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::protocol::Event;
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
@@ -205,13 +205,17 @@ fn listen_on_x11(shortcut: Shortcut, on_press: impl Fn() + Send + 'static) -> Re
         .map_err(text)?;
     let (first, last) = (connection.setup().min_keycode, connection.setup().max_keycode);
     let mapping = connection.get_keyboard_mapping(first, last - first + 1).map_err(text)?.reply().map_err(text)?;
-    let wanted = keysym(shortcut.key);
-    let codes: Vec<u32> = mapping
-        .keysyms
-        .chunks(mapping.keysyms_per_keycode.max(1).into())
-        .zip(u32::from(first)..)
-        .filter_map(|(symbols, code)| symbols.contains(&wanted).then_some(code))
-        .collect();
+    let codes_of = |wanted: &[u32]| -> Vec<u32> {
+        mapping
+            .keysyms
+            .chunks(mapping.keysyms_per_keycode.max(1).into())
+            .zip(u32::from(first)..)
+            .filter_map(|(symbols, code)| symbols.iter().any(|symbol| wanted.contains(symbol)).then_some(code))
+            .collect()
+    };
+    let codes = codes_of(&[keysym(shortcut.key)]);
+    // Left and right, in the order of `Modifiers`.
+    let modifiers = [[0xffe3, 0xffe4], [0xffe9, 0xffea], [0xffe1, 0xffe2], [0xffeb, 0xffec]].map(|both| codes_of(&both));
     if codes.is_empty() {
         return Err(Problem::Other(format!("this keyboard has no {shortcut}")));
     }
@@ -220,23 +224,27 @@ fn listen_on_x11(shortcut: Shortcut, on_press: impl Fn() + Send + 'static) -> Re
     let stop = stopping.clone();
     std::thread::spawn(move || {
         let mut held = false; // a key held down repeats
+        // Kept track of: asked later, they may have been let go already.
+        let mut down = Vec::new();
         while !stop.load(Relaxed) {
             match connection.poll_for_event() {
                 Ok(Some(Event::XinputRawKeyPress(event))) if codes.contains(&event.detail) => {
-                    let mask = connection.query_pointer(root).ok().and_then(|cookie| cookie.reply().ok());
-                    let mask = mask.map_or(KeyButMask::default(), |reply| reply.mask);
-                    let modifiers = Modifiers {
-                        ctrl: mask.contains(KeyButMask::CONTROL),
-                        alt: mask.contains(KeyButMask::MOD1),
-                        shift: mask.contains(KeyButMask::SHIFT),
-                        meta: mask.contains(KeyButMask::MOD4),
-                    };
-                    if !held && shortcut.modifiers.are_in(modifiers) {
+                    let [ctrl, alt, shift, meta] =
+                        modifiers.each_ref().map(|codes| codes.iter().any(|code| down.contains(code)));
+                    if !held && shortcut.modifiers.are_in(Modifiers { ctrl, alt, shift, meta }) {
                         on_press();
                     }
                     held = true;
                 }
-                Ok(Some(Event::XinputRawKeyRelease(event))) if codes.contains(&event.detail) => held = false,
+                Ok(Some(Event::XinputRawKeyPress(event))) => {
+                    if modifiers.iter().flatten().any(|code| *code == event.detail) {
+                        down.push(event.detail);
+                    }
+                }
+                Ok(Some(Event::XinputRawKeyRelease(event))) => {
+                    held &= !codes.contains(&event.detail);
+                    down.retain(|code| *code != event.detail);
+                }
                 Ok(Some(_)) => {}
                 Ok(None) => std::thread::sleep(Duration::from_millis(15)),
                 Err(_) => return,
