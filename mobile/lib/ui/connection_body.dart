@@ -33,6 +33,8 @@ class ConnectionBody extends StatelessWidget {
     required this.onBitrateChanged,
     required this.listen,
     required this.onListen,
+    required this.autoConnect,
+    required this.onAutoConnect,
     this.updateReady = false,
     this.updateLabel,
     this.versionNote,
@@ -58,6 +60,10 @@ class ConnectionBody extends StatelessWidget {
 
   final ListenState listen;
   final ValueChanged<bool> onListen;
+
+  /// Whether to connect to the last computer when the app opens.
+  final bool autoConnect;
+  final ValueChanged<bool> onAutoConnect;
 
   /// Whether there is a newer version, which makes the button stand out.
   final bool updateReady;
@@ -119,6 +125,14 @@ class ConnectionBody extends StatelessWidget {
               _micVolume(),
               const SizedBox(height: 12),
               QualitySelector(bitrate: bitrate, onChanged: onBitrateChanged),
+              const SizedBox(height: 12),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(Strings.tr('auto_connect')),
+                subtitle: Text(Strings.tr('auto_connect_hint')),
+                value: autoConnect,
+                onChanged: onAutoConnect,
+              ),
             ],
           ],
         ),

@@ -10,6 +10,7 @@ import 'package:record/record.dart';
 
 import '../audio/computer_speaker.dart';
 import '../audio/mic_gain.dart';
+import '../audio/mute_state.dart';
 import '../audio/opus_framer.dart';
 import '../audio/packet_repeater.dart';
 import '../audio/vu_level.dart';
@@ -20,6 +21,7 @@ import '../models/listen_state.dart';
 import '../native/platform_hooks.dart';
 import '../protocol.dart';
 import '../storage/credentials_store.dart';
+import '../storage/last_computer.dart';
 import '../storage/settings_store.dart';
 import '../update_check.dart';
 import 'connection_body.dart';
@@ -81,7 +83,12 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   String? _computerName;
   bool _awake = false;
   // Survives reconnecting: a muted phone must not come back live by itself.
-  bool _muted = false;
+  final MuteState _mute = MuteState();
+  bool _autoConnect = true;
+  // Set from the app opening until the person does something else.
+  LastComputer? _expected;
+  // Whether to play the computer's sound, as the last time.
+  bool _listenAgain = false;
   // Playing the computer's sound here. Like muting, it survives reconnecting
   // but not disconnecting.
   final ComputerSpeaker _speaker = ComputerSpeaker();
@@ -129,8 +136,9 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     _loadStoredCredentials();
     _loadBitrate();
     _loadMicVolume();
+    unawaited(_loadListen());
     _initOpusEncoder();
-    _checkForUpdate();
+    unawaited(_expectLastComputer());
     _updateTimer = Timer.periodic(const Duration(minutes: 30), (_) => _checkForUpdate());
     _lifecycle = AppLifecycleListener(onResume: _onResume);
     unawaited(_explainUpdatesOnce());
@@ -149,10 +157,63 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   Future<bool> _explainUpdates() => explainUpdatePermission(context, onSeeCode: () => openUrl(sourceUrl));
 
   Future<void> _onResume() async {
+    _foundDevices.values.toList().forEach(_connectIfExpected);
     if (!_awaitingPermission) return _checkForUpdate();
     _awaitingPermission = false;
     if (await canInstallUpdates()) return _update();
     await takeInterruptedUpdate(); // changed their mind
+  }
+
+  /// Connects by itself to the last computer, once it is seen on the network.
+  Future<void> _expectLastComputer() async {
+    // An update can only be offered while there is no connection.
+    await _checkForUpdate().timeout(const Duration(seconds: 3), onTimeout: () {});
+    try {
+      final bool wanted = await _settingsStore.loadAutoConnect();
+      final LastComputer? last = await LastComputer.load();
+      if (!mounted) return;
+      setState(() => _autoConnect = wanted);
+      if (!wanted || _updateLabel != null || _status != ConnectionStatus.disconnected) return;
+      _expected = last;
+    } catch (error) {
+      return _logDebug('Could not read the last computer: $error');
+    }
+    _foundDevices.values.toList().forEach(_connectIfExpected);
+  }
+
+  void _connectIfExpected(BonsoirService found) {
+    final LastComputer? expected = _expected;
+    if (expected == null || !expected.matches(found.name, found.hostAddress)) return;
+    if (_credentials == null || _status != ConnectionStatus.disconnected) return;
+    // Android only lets the microphone start while the app is on screen.
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    _connectToDiscovered(found);
+  }
+
+  Future<void> _onAutoConnect(bool on) async {
+    setState(() => _autoConnect = on);
+    _expected = null;
+    try {
+      await _settingsStore.saveAutoConnect(on);
+    } catch (error) {
+      _logDebug('Could not save the choice: $error');
+    }
+  }
+
+  Future<void> _loadListen() async {
+    try {
+      _listenAgain = await _settingsStore.loadListen();
+    } catch (error) {
+      _logDebug('Could not read whether to listen: $error');
+    }
+  }
+
+  Future<void> _rememberComputer() async {
+    try {
+      await LastComputer(address: _ipController.text.trim(), name: _computerName).save();
+    } catch (error) {
+      _logDebug('Could not remember the computer: $error');
+    }
   }
 
   /// Asked again later, as the network may not be up when the app opens, and
@@ -285,6 +346,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
       } else if (event is BonsoirDiscoveryServiceResolvedEvent) {
         final BonsoirService svc = event.service;
         setState(() => _foundDevices[svc.name] = svc);
+        _connectIfExpected(svc);
       } else if (event is BonsoirDiscoveryServiceLostEvent) {
         final BonsoirService svc = event.service;
         setState(() => _foundDevices.remove(svc.name));
@@ -428,6 +490,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
       });
       return;
     }
+    _expected = null;
     // A fresh connect attempt is never user-cancelled, so auto-reconnect is
     // allowed again.
     _userInitiatedDisconnect = false;
@@ -539,10 +602,12 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   bool _handleServerNotice(Datagram datagram) {
     if (datagram.data.isEmpty) return false;
     final int type = datagram.data[0];
-    if (type != Protocol.bye && type != Protocol.keepAlive) return false;
+    if (type != Protocol.bye && type != Protocol.keepAlive && type != Protocol.mute) return false;
     if (datagram.address != _serverAddress || _status != ConnectionStatus.streaming) return true;
     if (type == Protocol.keepAlive) {
       _link.onKeepAlive();
+    } else if (type == Protocol.mute) {
+      _onComputerMute(datagram.data);
     } else if (Protocol.unpack(datagram.data)['reason'] == Protocol.byeReplaced) {
       unawaited(_stopReplaced());
     } else {
@@ -554,6 +619,9 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   // ------------------------------------------------- the computer's sound
 
   void _onListen(bool on) {
+    _listenAgain = on;
+    unawaited(_settingsStore.saveListen(on).catchError(
+        (Object error) => _logDebug('Could not save whether to listen: $error')));
     setState(() => _listen = on ? ListenState.starting : ListenState.off);
     if (on) {
       unawaited(_startListening());
@@ -594,13 +662,16 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     _sendListen(false);
   }
 
-  void _sendListen(bool on) {
+  void _sendListen(bool on) => _sendNote(Protocol.packListen(on));
+
+  /// For what is said again before long anyway.
+  void _sendNote(Uint8List packet) {
     final InternetAddress? address = _serverAddress;
     if (address == null) return;
     try {
-      _socket?.send(Protocol.packListen(on), address, _serverPort);
+      _socket?.send(packet, address, _serverPort);
     } on SocketException {
-      // Asked again in a moment, and a dead network is noticed elsewhere.
+      // A dead network is noticed elsewhere.
     }
   }
 
@@ -633,6 +704,21 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     if (state != _listen) setState(() => _listen = state);
     return true;
   }
+
+  void _onMute() {
+    setState(_mute.toggle);
+    _sendMute();
+  }
+
+  void _onComputerMute(Uint8List data) {
+    final dynamic parsed = Protocol.unpack(data);
+    if (parsed == null) return;
+    final bool before = _mute.on;
+    if (_mute.hear(parsed['version'] as int, parsed['on'] as bool)) _sendMute();
+    if (_mute.on != before) setState(() {});
+  }
+
+  void _sendMute() => _sendNote(Protocol.packMute(_mute.version, _mute.on));
 
   Future<void> _stopReplaced() async {
     await _disconnectByUser();
@@ -737,6 +823,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
 
     if (_opusEncoder == null) _logDebug('Opus encoder not available, falling back to PCM');
 
+    if (_listenAgain && _listen == ListenState.off) _listen = ListenState.starting;
     final int attempt = _attempt;
     final int? captureBuffer = await minCaptureBufferBytes(Protocol.sampleRate);
     if (attempt != _attempt) return;
@@ -746,6 +833,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         setState(() {
           _status = ConnectionStatus.streaming;
         });
+        unawaited(_rememberComputer());
         _lostAt = null;
         _link.start();
         _linkTimer?.cancel();
@@ -826,7 +914,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   /// neither side takes it for a lost connection.
   void _onCapture(Uint8List chunk) {
     final Uint8List audio =
-        _muted ? Uint8List(chunk.length) : MicGain.apply(chunk, _micVolume);
+        _mute.on ? Uint8List(chunk.length) : MicGain.apply(chunk, _micVolume);
     _opusEncoder != null ? _onAudioChunkOpus(audio) : _onAudioChunk(audio);
   }
 
@@ -975,7 +1063,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   /// Disconnect because the user asked: block auto-reconnect.
   Future<void> _disconnectByUser() async {
     _userInitiatedDisconnect = true;
-    _muted = false;
+    _mute.reset();
     _listen = ListenState.off;
     _attempt++;
     _reconnectTimer?.cancel();
@@ -1023,8 +1111,10 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         level: _level,
         onConnectDiscovered: _connectToDiscovered,
         onConnectManual: _connectManually,
-        muted: _muted,
-        onMute: () => setState(() => _muted = !_muted),
+        muted: _mute.on,
+        onMute: _onMute,
+        autoConnect: _autoConnect,
+        onAutoConnect: _onAutoConnect,
         onStop: _disconnectByUser,
         listen: _listen,
         onListen: _onListen,

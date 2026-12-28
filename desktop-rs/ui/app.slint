@@ -259,6 +259,7 @@ export component AppWindow inherits Window {
     in property <bool> denoise: true;
     in property <bool> voice-only: true;
     in property <bool> testing;
+    in property <bool> muted;
     in property <bool> can-share;
     in property <bool> on-mac;
     in property <bool> sharing;
@@ -280,6 +281,7 @@ export component AppWindow inherits Window {
     callback toggle-mic;
     callback get-cable;
     callback toggle-test;
+    callback toggle-mute;
     callback volume-changed(int);
     callback denoise-toggled(bool);
     callback voice-only-toggled(bool);
@@ -325,7 +327,7 @@ export component AppWindow inherits Window {
             Card {
                 HorizontalLayout {
                     alignment: center;
-                    MicButton { on: root.on; clicked => { root.toggle-mic(); } }
+                    MicButton { on: root.on && !root.muted; clicked => { root.toggle-mic(); } }
                 }
                 Heading { text: root.status; font-size: 20px; horizontal-alignment: center; wrap: word-wrap; }
                 if root.pin != "": Heading {
@@ -344,6 +346,12 @@ export component AppWindow inherits Window {
                 if root.connected: Note { text: root.quality; horizontal-alignment: center; }
                 if root.connected: HorizontalLayout {
                     alignment: center;
+                    spacing: 10px;
+                    PushButton {
+                        background: root.muted ? Theme.accent : transparent;
+                        text: root.muted ? (Lang.pt ? "Ativar" : "Unmute") : (Lang.pt ? "Mudo" : "Mute");
+                        clicked => { root.toggle-mute(); }
+                    }
                     PushButton {
                         text: root.testing
                             ? (Lang.pt ? "Parar teste" : "Stop testing")

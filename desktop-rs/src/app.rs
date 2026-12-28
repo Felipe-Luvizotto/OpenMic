@@ -237,6 +237,7 @@ impl App {
                 app.show_phones();
             })
         });
+        window.on_toggle_mute(|| with(App::toggle_mute));
         window.on_toggle_test(|| with(App::toggle_test));
         window.on_get_cable(|| system::open_link(audio::CABLE_URL));
         window.on_update(|| with(App::update));
@@ -376,6 +377,14 @@ impl App {
         }
     }
 
+    /// From the button, the shortcut or the `openmic mute` command.
+    pub fn toggle_mute(&mut self) {
+        if matches!(self.state, State::Connected(_)) {
+            audio::play_chime(self.bridge.toggle_mute());
+            self.show_state();
+        }
+    }
+
     /// Starts or stops sending this computer's sound, as the phone asked.
     fn share_sound(&mut self) {
         self.speaker = None; // first, as it gives the usual speakers back
@@ -455,6 +464,7 @@ impl App {
                 self.set_state(State::Connected(name));
                 self.show_phones();
             }
+            Event::Muted => self.show_state(),
             Event::Listening(on) => {
                 self.phone_listens = on;
                 self.share_sound();
@@ -685,6 +695,7 @@ impl App {
     fn show_state(&mut self) {
         let Some(window) = &self.window else { return };
         let stats = self.bridge.stats();
+        let muted = self.bridge.mute().on;
         let microphone = self.running.as_ref().map_or("", |running| running.output.microphone);
         let first = self.addresses.first().map_or("?".to_owned(), Ipv4Addr::to_string);
         let (status, hint) = match &self.state {
@@ -707,6 +718,10 @@ impl App {
                     "O celular parou de enviar. Confira o WiFi e o app.",
                 ),
             ),
+            State::Connected(name) if muted => (
+                self.say(&format!("Muted: {name}"), &format!("Mudo: {name}")),
+                self.say("Nobody hears you", "Ninguém está te ouvindo"),
+            ),
             State::Connected(name) => (
                 self.say(&format!("On air: {name}"), &format!("No ar: {name}")),
                 self.who_is_listening(microphone),
@@ -721,6 +736,7 @@ impl App {
         });
         window.set_error(text(self.error.clone()));
         window.set_sharing(self.speaker.is_some());
+        window.set_muted(muted);
         window.set_testing(self.test.is_some());
         window.set_need_cable(self.cable_missing);
         window.set_can_update(updater::is_managed());

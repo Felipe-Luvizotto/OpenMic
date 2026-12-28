@@ -28,6 +28,21 @@ pub enum Failure {
     Other(String),
 }
 
+/// A short sound for a mute turned on or off without looking: down or up.
+fn chime(muted: bool) -> Vec<i16> {
+    const NOTE: usize = crate::protocol::FRAME * 4; // 80 ms
+    let notes = if muted { [660.0, 440.0] } else { [440.0, 660.0] };
+    let mut samples = Vec::with_capacity(NOTE * 2);
+    for hz in notes {
+        samples.extend((0..NOTE).map(|n| {
+            let fade = (n.min(NOTE - n) as f32 / 480.0).min(1.0); // 10 ms, or it clicks
+            let angle = std::f32::consts::TAU * hz * n as f32 / crate::protocol::SAMPLE_RATE as f32;
+            (angle.sin() * fade * 3500.0) as i16
+        }));
+    }
+    samples
+}
+
 /// What the phone plays, packed and ready to send. Every packet goes twice,
 /// the copy together with the next one, as the phone does with the voice.
 struct SpeakerPackets {

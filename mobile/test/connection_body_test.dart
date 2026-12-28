@@ -47,6 +47,8 @@ void main() {
           versionNote: versionNote,
           listen: listen,
           onListen: (bool on) => events.add('listen $on'),
+          autoConnect: true,
+          onAutoConnect: (bool on) => events.add('auto $on'),
           onUpdate: updating ? null : () => events.add('update'),
         ),
       ),
@@ -112,6 +114,13 @@ void main() {
     );
     await tester.tap(find.text('studio'));
     expect(events, <String>['OpenMic on studio']);
+  });
+
+  testWidgets('connecting by itself can be turned off', (WidgetTester tester) async {
+    final List<String> events = await show(tester, ConnectionStatus.disconnected);
+    await tester.ensureVisible(find.text(Strings.tr('auto_connect')));
+    await tester.tap(find.text(Strings.tr('auto_connect')));
+    expect(events, <String>['auto false']);
   });
 
   testWidgets('the keyboard can connect to a typed address', (WidgetTester tester) async {

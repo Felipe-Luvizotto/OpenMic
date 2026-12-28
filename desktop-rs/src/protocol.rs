@@ -15,6 +15,10 @@ pub const LISTENING: u8 = 0x0A;
 /// This computer's sound: like `AUDIO_OPUS`, in stereo, towards the phone.
 pub const SPEAKER: u8 = 0x0B;
 
+/// Both ways: a counter of changes, and whether the microphone is muted. The
+/// highest counter wins, so either side can mute and both agree.
+pub const MUTE: u8 = 0x0C;
+
 pub const SHARE_STARTING: u8 = 0;
 pub const SHARE_ON: u8 = 1;
 pub const SHARE_FAILED: u8 = 2;
@@ -38,6 +42,7 @@ pub enum Packet<'a> {
     Bye,
     PairResponse(&'a [u8]),
     Listen(bool),
+    Mute { version: u32, on: bool },
 }
 
 /// `None` for anything malformed or not meant for the desktop.
@@ -71,6 +76,10 @@ pub fn parse(packet: &[u8]) -> Option<Packet<'_>> {
         }
         BYE => Some(Packet::Bye),
         PAIR_RESP => Some(Packet::PairResponse(rest)),
+        MUTE => {
+            let version = u32::from_be_bytes(rest.get(..4)?.try_into().ok()?);
+            Some(Packet::Mute { version, on: *rest.get(4)? != 0 })
+        }
         LISTEN => Some(Packet::Listen(*rest.first()? != 0)),
         _ => None,
     }
@@ -86,6 +95,10 @@ pub fn pair_challenge(pin: &str) -> Vec<u8> {
 
 pub fn pair_ack(id: &Id, token: &Id) -> Vec<u8> {
     [&[PAIR_ACK], &id[..], &token[..]].concat()
+}
+
+pub fn mute(version: u32, on: bool) -> Vec<u8> {
+    [&[MUTE], &version.to_be_bytes()[..], &[u8::from(on)]].concat()
 }
 
 pub fn speaker(sequence: u32, frame: &[u8]) -> Vec<u8> {
@@ -131,7 +144,7 @@ mod tests {
 
     #[test]
     fn garbage_is_ignored() {
-        for packet in [&[][..], &[HELLO], &[HELLO, 1], &[99, 1, 2], &[AUDIO], &[PAIR_CHAL, 1], &[LISTEN]] {
+        for packet in [&[][..], &[HELLO], &[HELLO, 1], &[99, 1, 2], &[AUDIO], &[PAIR_CHAL, 1], &[LISTEN], &[MUTE, 0, 0, 0, 1]] {
             assert_eq!(parse(packet), None);
         }
     }

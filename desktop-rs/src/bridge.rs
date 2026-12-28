@@ -54,7 +54,15 @@ impl Arrivals {
     }
 }
 
+/// Whether the voice is kept from other apps, and how often that changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Mute {
+    pub version: u32,
+    pub on: bool,
+}
+
 pub struct Bridge {
+    mute: Mutex<Mute>,
     incoming: Mutex<JitterBuffer<Frame>>,
     arrivals: Mutex<Arrivals>,
     gain_percent: AtomicU32,
@@ -75,6 +83,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Default for Bridge {
     fn default() -> Self {
         Self {
+            mute: Mutex::default(),
             incoming: Mutex::default(),
             arrivals: Mutex::default(),
             gain_percent: AtomicU32::new(100),
@@ -95,6 +104,32 @@ impl Bridge {
     /// Peak of what is being played, 0 to 1.
     pub fn level(&self) -> f32 {
         f32::from_bits(self.level.load(Relaxed))
+    }
+
+    pub fn mute(&self) -> Mute {
+        *lock(&self.mute)
+    }
+
+    /// The person changed it here.
+    pub fn toggle_mute(&self) -> bool {
+        let mut mute = lock(&self.mute);
+        *mute = Mute { version: mute.version.wrapping_add(1), on: !mute.on };
+        mute.on
+    }
+
+    /// The phone says how it is there. Returns whether that is news.
+    pub fn adopt_mute(&self, theirs: Mute) -> bool {
+        let mut mute = lock(&self.mute);
+        let newer = theirs.version > mute.version;
+        let changed = newer && theirs.on != mute.on;
+        if newer {
+            *mute = theirs;
+        }
+        changed
+    }
+
+    pub fn forget_mute(&self) {
+        *lock(&self.mute) = Mute::default();
     }
 
     /// A phone just connected: its counter starts over.
@@ -131,6 +166,7 @@ impl Bridge {
     pub fn clear(&self) {
         *lock(&self.incoming) = JitterBuffer::default();
         *lock(&self.arrivals) = Arrivals::default();
+        self.forget_mute();
         self.level.store(0, Relaxed);
     }
 }
@@ -205,7 +241,7 @@ impl Renderer {
                 self.ready.extend(pcm);
             }
         }
-        let gain = bridge.gain_percent.load(Relaxed) as f32 / 100.0;
+        let gain = if bridge.mute().on { 0.0 } else { bridge.gain_percent.load(Relaxed) as f32 / 100.0 };
         let mut peak = 0;
         for sample in out.iter_mut() {
             *sample = louder(self.ready.pop_front().unwrap_or(0), gain);
@@ -329,6 +365,34 @@ mod tests {
         assert_eq!([(1000, 2.0), (-1000, 2.0), (i16::MIN, 1.0), (i16::MAX, 1.0)].map(|(s, g)| louder(s, g)), [2000, -2000, i16::MIN, i16::MAX]);
         let rising: Vec<i16> = (0..=20_000).step_by(1000).map(|sample| louder(sample, 2.0)).collect();
         assert!(rising.windows(2).all(|pair| pair[0] < pair[1]), "still a wave at the top: {rising:?}");
+    }
+
+    #[test]
+    fn muted_is_silent_at_once_and_goes_on_from_now() {
+        let bridge = quiet_bridge();
+        let mut renderer = Renderer::new().unwrap();
+        let mut out = [1i16; 960];
+        for n in 0..30 {
+            bridge.push(n, pcm(1000));
+            if n == 10 || n == 20 {
+                bridge.toggle_mute();
+            }
+            renderer.render(&bridge, &mut out);
+            if n > 2 {
+                assert!(out.iter().all(|&s| s == if (10..20).contains(&n) { 0 } else { 1000 }), "{n}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_latest_change_of_the_mute_wins() {
+        let bridge = Bridge::default();
+        assert!(bridge.toggle_mute());
+        assert!(!bridge.adopt_mute(Mute { version: 1, on: false }), "no newer than ours");
+        assert!(bridge.mute().on);
+        assert!(bridge.adopt_mute(Mute { version: 2, on: false }));
+        assert!(!bridge.adopt_mute(Mute { version: 3, on: false }), "nothing new to say");
+        assert_eq!(bridge.mute(), Mute { version: 3, on: false });
     }
 
     #[test]

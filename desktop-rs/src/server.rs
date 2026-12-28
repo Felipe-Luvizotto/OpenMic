@@ -1,6 +1,6 @@
 //! Receives the phone's packets, and pairs new phones.
 
-use crate::bridge::{Bridge, Frame};
+use crate::bridge::{Bridge, Frame, Mute};
 use crate::protocol::{self as proto, Id, Packet};
 use crate::store::Pairings;
 use std::collections::{HashMap, HashSet};
@@ -28,6 +28,8 @@ pub enum Event {
     PairingRequest { address: SocketAddr, pin: String },
     Connected { address: SocketAddr, name: String },
     Disconnected { address: SocketAddr },
+    /// The microphone was muted, or unmuted, on the phone.
+    Muted,
     /// The phone wants to play this computer's sound, or no longer does.
     Listening(bool),
 }
@@ -92,7 +94,13 @@ impl<F: FnMut(Event)> Session<F> {
             Some(Packet::Bye) if self.source.as_ref().is_some_and(|s| s.address == from) => {
                 self.source = None;
                 self.stop_listening();
+                self.bridge.forget_mute();
                 (self.on_event)(Event::Disconnected { address: from });
+            }
+            Some(Packet::Mute { version, on }) if self.accepts(from, now) => {
+                if self.bridge.adopt_mute(Mute { version, on }) {
+                    (self.on_event)(Event::Muted);
+                }
             }
             Some(Packet::Listen(true)) if self.accepts(from, now) => {
                 if self.listening.replace(now).is_none() {
@@ -155,6 +163,7 @@ impl<F: FnMut(Event)> Session<F> {
             self.replaced = HashSet::from([old.address]);
             self.replies.push((old.address, vec![proto::BYE, proto::BYE_REPLACED]));
             self.stop_listening();
+            self.bridge.forget_mute();
         }
         self.replaced.remove(&address);
         self.source = Some(Source { address, id, heard: now });
@@ -252,6 +261,7 @@ impl Drop for Server {
 fn run<F: FnMut(Event)>(socket: &UdpSocket, mut session: Session<F>, feed: &Feed, stop: &AtomicBool) {
     let mut buffer = [0u8; 4096];
     let mut last_keepalive = Instant::now();
+    let mut told = None;
     while !stop.load(Relaxed) {
         match socket.recv_from(&mut buffer) {
             Ok((size, from)) => session.receive(&buffer[..size], from, Instant::now()),
@@ -267,8 +277,16 @@ fn run<F: FnMut(Event)>(socket: &UdpSocket, mut session: Session<F>, feed: &Feed
         }
         if last_keepalive.elapsed() >= KEEPALIVE_EVERY {
             last_keepalive = Instant::now();
+            told = None; // it may have got lost
             if let Some(source) = &session.source {
                 let _ = socket.send_to(&[proto::KEEPALIVE], source.address);
+            }
+        }
+        let mute = session.bridge.mute();
+        if told != Some(mute) {
+            told = Some(mute);
+            if let Some(source) = &session.source {
+                let _ = socket.send_to(&proto::mute(mute.version, mute.on), source.address);
             }
         }
     }
@@ -410,6 +428,20 @@ mod tests {
         assert_eq!(desk.session.listener(), None);
         let heard: Vec<Event> = lock(&desk.events).iter().filter(|e| matches!(e, Event::Listening(_))).cloned().collect();
         assert_eq!(heard, [Event::Listening(true), Event::Listening(false)]);
+    }
+
+    #[test]
+    fn only_the_connected_phone_can_mute_and_leaving_forgets_it() {
+        let mut desk = Desk::new("mute");
+        desk.send(phone(1), &proto::mute(9, true));
+        assert!(!desk.session.bridge.mute().on, "a stranger");
+        desk.pair(phone(1));
+        desk.send(phone(1), &proto::mute(1, true));
+        desk.send(phone(1), &proto::mute(1, true));
+        assert!(desk.session.bridge.mute().on);
+        assert_eq!(lock(&desk.events).iter().filter(|e| **e == Event::Muted).count(), 1);
+        desk.send(phone(1), &[proto::BYE]);
+        assert_eq!(desk.session.bridge.mute(), Mute::default());
     }
 
     #[test]
