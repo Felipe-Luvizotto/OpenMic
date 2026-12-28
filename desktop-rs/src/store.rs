@@ -96,13 +96,23 @@ pub struct Settings {
     pub voice_only: bool,
     /// While the phone plays this computer's sound, play it here as well.
     pub speakers_too: bool,
+    /// Mutes and unmutes from anywhere. Empty for none.
+    pub mute_key: String,
     /// Whether the microphone was on when the app was last closed.
     pub active: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { port: 45820, gain_percent: 100, noise_suppression: true, voice_only: true, speakers_too: false, active: false }
+        Self {
+            port: 45820,
+            gain_percent: 100,
+            noise_suppression: true,
+            voice_only: true,
+            speakers_too: false,
+            mute_key: String::new(),
+            active: false,
+        }
     }
 }
 

@@ -3,6 +3,7 @@ pub mod bridge;
 pub mod codec;
 pub mod denoise;
 pub mod discovery;
+pub mod hotkey;
 pub mod jitter;
 pub mod protocol;
 pub mod server;

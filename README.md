@@ -84,7 +84,7 @@ There is no iPhone version.
 
 ## While you're connected
 
-- **Mute**: with the button on the phone or on the computer, whichever is closer; both show it. `openmic mute` does the same from a terminal or a shortcut of your system.
+- **Mute**: with the button on the phone or on the computer, whichever is closer; both show it. Under "Settings and details" you can choose a key that mutes and unmutes whatever window is open, or none. On Hyprland, X11 and Windows the key still reaches your game; macOS, KDE and GNOME keep it for OpenMic, and the last two ask you first. Other Wayland desktops, such as Sway, let no program hear keys: make a shortcut there that runs `openmic mute`.
 - **Connects by itself**: opening the app on the phone connects it to the last computer, listening to it if you were. Turn off "Connect by itself" on the phone if you'd rather choose.
 - **Listen to the computer on the phone** (on Macs, from macOS 14.2 on; on Windows, from the May 2020 version of Windows 10 on): turn on "Listen to the computer" on the phone and everything the computer plays comes out there instead, or on the headphones connected to it, together with the microphone or with it muted. To hear it on both, turn on "Play on this computer too" on the computer. Use headphones, or people on a call hear an echo. There is a short delay, and Bluetooth headphones add their own. The first time, a Mac asks for permission to record its sound; it may ask again after an update.
 - **Hear yourself**: click "Test microphone" on the computer to hear exactly what others would. Use headphones, or the phone picks up its own sound and echoes.
@@ -210,7 +210,7 @@ Não existe versão para iPhone.
 
 ## Enquanto estiver conectado
 
-- **Mudo**: pelo botão do celular ou do computador, o que estiver mais perto; os dois mostram. `openmic mute` faz o mesmo pelo terminal ou por um atalho do seu sistema.
+- **Mudo**: pelo botão do celular ou do computador, o que estiver mais perto; os dois mostram. Em "Ajustes e detalhes" dá para escolher uma tecla que muta e ativa com qualquer janela aberta, ou nenhuma. No Hyprland, no X11 e no Windows a tecla continua chegando ao jogo; o macOS, o KDE e o GNOME a reservam para o OpenMic, e os dois últimos perguntam antes. Outros ambientes Wayland, como o Sway, não deixam nenhum programa ouvir teclas: crie lá um atalho que rode `openmic mute`.
 - **Conecta sozinho**: abrir o app no celular já conecta no último computador, ouvindo o som dele se você estava. Desligue "Conectar sozinho" no celular se preferir escolher.
 - **Ouça o PC no celular** (no Mac, a partir do macOS 14.2; no Windows, a partir do Windows 10 de maio de 2020): ligue "Ouvir o som do PC" no celular, e tudo o que toca no computador passa a sair nele, ou no fone ligado a ele, junto com o microfone ou com ele no mudo. Para ouvir nos dois, ligue "Tocar também neste PC" no computador. Use fone, senão quem está na chamada ouve eco. Existe um pequeno atraso, e fones Bluetooth somam o deles. Na primeira vez, o Mac pede permissão para gravar o som dele; ele pode pedir de novo depois de uma atualização.
 - **Ouça a si mesmo**: clique em "Testar microfone" no computador para ouvir exatamente o que os outros ouviriam. Use fone, senão o celular capta o próprio som e dá eco.
