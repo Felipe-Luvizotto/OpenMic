@@ -179,10 +179,17 @@ class Phone:
 
     def submit(self, index: int, value: str) -> None:
         """Type into a field and press the keyboard's action key."""
-        fields = [n for n in self._nodes() if n.get("class") == "android.widget.EditText"]
-        self._tap(fields[index])
+        def field():
+            return [n for n in self._nodes() if n.get("class") == "android.widget.EditText"][index]
+
+        self._tap(field())
         time.sleep(1)
         adb("shell", "input", "text", value)
+        # A busy emulator takes seconds for every letter.
+        deadline = time.monotonic() + 60
+        while value not in f"{field().get('text')}\n{field().get('content-desc')}":
+            assert time.monotonic() < deadline, f"typed {value}, but the field has {field().get('text')!r}"
+            time.sleep(1)
         adb("shell", "input", "keyevent", "KEYCODE_ENTER")
         time.sleep(1)
 
