@@ -3,16 +3,25 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Tests](../../actions/workflows/tests.yml/badge.svg)](../../actions/workflows/tests.yml)
 
-Turn your Android phone into a wireless microphone for Linux, Windows and Mac over your WiFi network — an actively maintained alternative to WoMic and AudioRelay. Free, with no time limit.
+Turn your Android phone into a wireless microphone for Linux, Windows and Mac over your WiFi network, and hear the computer on the phone or its headphones. An actively maintained alternative to WoMic and AudioRelay. Free, with no time limit and no ads.
 
 <p align="center">
-  <img src="docs/images/desktop.png" alt="The desktop app, showing which program is using the microphone" height="420">
+  <img src="docs/images/desktop.png" alt="The desktop app, on air and showing which program is using the microphone" height="420">
   &nbsp;
-  <img src="docs/images/phone.png" alt="The phone app, on air" height="420">
+  <img src="docs/images/phone.png" alt="The phone app, on air and playing the computer's sound" height="420">
 </p>
 
-- **Desktop app** (Linux, Windows, macOS): provides a virtual microphone and receives the audio stream from your phone.
-- **Mobile app** (Android): captures your phone's microphone and streams it to the desktop app.
+- 🎙️ **The phone as a microphone** in Discord, games, OBS or any other program, with the background noise removed.
+- 🎧 **The computer's sound on the phone**, on its speaker or headphones, at the same time as the microphone.
+- 🔇 **Mute with a key** or a mouse button of your choice, even in the middle of a game.
+- 🔄 **Connects and updates by itself**: open the app and talk.
+
+| | Needs |
+|---|---|
+| **Phone** | Android 7 or newer |
+| **Linux** | PipeWire or PulseAudio |
+| **Windows** | Windows 10 or 11, and the free VB-CABLE. To hear the computer on the phone, Windows 10 from May 2020 on |
+| **Mac** | macOS 11 or newer, and the free BlackHole. To hear the computer on the phone, macOS 14.2 or newer |
 
 The two apps find each other automatically on the same WiFi network (no need to type an IP address), though you can still enter one manually if automatic discovery doesn't work on your network.
 
@@ -52,6 +61,7 @@ Works on any distro with PipeWire or PulseAudio. It installs for your user only 
 
 ```bash
 openmic            # start it
+openmic mute       # mute or unmute the microphone
 openmic update     # get the latest version: a download of about 20 MB
 openmic uninstall  # remove it
 ```
@@ -84,9 +94,11 @@ There is no iPhone version.
 
 ## While you're connected
 
-- **Mute**: with the button on the phone or on the computer, whichever is closer; both show it. Under "Settings and details" you can choose a key, a combination, Ctrl, Shift or Alt alone, the middle click or a side button of the mouse that mutes and unmutes whatever window is open, or none. On Hyprland, X11 and Windows the key still reaches your game; macOS, KDE and GNOME keep it for OpenMic, and the last two ask you first and only offer keys. Other Wayland desktops, such as Sway, let no program hear keys: make a shortcut there that runs `openmic mute`.
+- **Mute**: with the button on the phone or on the computer, whichever is closer; both show it.
+- **Mute key**: under "Settings and details", click "Mute key" and press what you want: a key, a combination, Ctrl, Shift or Alt alone, the middle click or a side button of the mouse. It mutes and unmutes whatever window is open, with a short sound so you know without looking. "Clear" leaves none. On Hyprland, X11 and Windows the key still reaches your game; macOS, KDE and GNOME keep it for OpenMic, and the last two ask you first and only offer keys. Other Wayland desktops, such as Sway, let no program hear keys: make a shortcut there that runs `openmic mute`.
 - **Connects by itself**: opening the app on the phone connects it to the last computer, listening to it if you were. Turn off "Connect by itself" on the phone if you'd rather choose.
-- **Listen to the computer on the phone** (on Macs, from macOS 14.2 on; on Windows, from the May 2020 version of Windows 10 on): turn on "Listen to the computer" on the phone and everything the computer plays comes out there instead, or on the headphones connected to it, together with the microphone or with it muted. To hear it on both, turn on "Play on this computer too" on the computer. Use headphones, or people on a call hear an echo. There is a short delay, and Bluetooth headphones add their own. The first time, a Mac asks for permission to record its sound; it may ask again after an update.
+- **Listen to the computer on the phone**: turn on "Listen to the computer" on the phone and everything the computer plays comes out there instead, or on the headphones connected to it, together with the microphone or with it muted, and with the screen off too. If the phone goes away, the sound comes back to the computer by itself. To hear it on both, turn on "Play on this computer too" on the computer. Use headphones, or people on a call hear an echo. There is a short delay, and Bluetooth headphones add their own. The first time, a Mac asks for permission to record its sound; it may ask again after an update.
+- **Volume**: the phone goes up to 200% and the computer up to 500%, for quiet microphones. Loud sounds are rounded off instead of crackling.
 - **Hear yourself**: click "Test microphone" on the computer to hear exactly what others would. Use headphones, or the phone picks up its own sound and echoes.
 - **Audio quality**: the phone offers 16, 24 and 48 kbps (default), which is still very little for WiFi. Lower survives a congested network. Your choice is remembered.
 - **Who is listening**: the desktop app says which program is using the microphone, and warns when your call app is on a different one.
@@ -94,7 +106,7 @@ There is no iPhone version.
 - **Background noise**: the computer removes it with [RNNoise](https://github.com/xiph/rnnoise), a small neural network trained to keep only the voice, so typing and fans go too. Everything runs on your computer. For music, or with the phone far away, turn off "Strong noise reduction" under "Settings and details". On Macs with Intel processors or older versions of macOS, where RNNoise isn't available, a simpler reduction is used.
 - **Dropouts**: every bit of voice is sent twice, so a short WiFi loss usually isn't heard at all. Audio frames are played in sequence order, and a lost frame is reconstructed by the codec instead of clicking. The buffer adapts to your WiFi: around 20 ms on a good network, more on a bad one, and it shrinks back after a stall instead of leaving the microphone delayed.
 - **No time limit**: if the WiFi drops or the computer restarts, the phone reconnects by itself, for up to 30 minutes.
-- **Only your phone**: the desktop accepts audio exclusively from a device that completed pairing, so nothing else on the WiFi can push sound into your virtual microphone.
+- **Only your phone**: the desktop accepts audio exclusively from a device that completed pairing, so nothing else on the WiFi can push sound into your virtual microphone. The computer's sound also goes only to that phone, and nothing leaves your network.
 
 ## Artwork
 
@@ -115,7 +127,7 @@ flutter test
 flutter analyze
 ```
 
-The protocol between the two apps is documented in [docs/protocol.md](docs/protocol.md). Both test suites, and one with the two apps together on an emulated phone, run on every push and pull request, the desktop one on Linux, Windows and macOS.
+The protocol between the two apps is documented in [docs/protocol.md](docs/protocol.md). Both test suites, and one with the two apps together on an emulated phone, run on every pull request, the desktop one on Linux, Windows and macOS.
 
 ### Made with
 
@@ -129,16 +141,25 @@ Merge it to `main`; there is nothing to build or upload. A change under `desktop
 
 # Tutorial Português OpenMic 🇧🇷
 
-Transforme seu celular Android em um microfone sem fio para Linux, Windows e Mac pela sua rede WiFi — uma alternativa ao WoMic e AudioRelay mantida ativamente. Grátis e sem limite de tempo.
+Transforme seu celular Android em um microfone sem fio para Linux, Windows e Mac pela sua rede WiFi, e ouça o computador no celular ou no fone ligado nele. Uma alternativa ao WoMic e AudioRelay mantida ativamente. Grátis, sem limite de tempo e sem anúncios.
 
 <p align="center">
-  <img src="docs/images/desktop.png" alt="O app do computador, mostrando qual programa está usando o microfone" height="420">
+  <img src="docs/images/desktop.png" alt="O app do computador, no ar e mostrando qual programa está usando o microfone" height="420">
   &nbsp;
-  <img src="docs/images/phone.png" alt="O app do celular, no ar" height="420">
+  <img src="docs/images/phone.png" alt="O app do celular, no ar e tocando o som do computador" height="420">
 </p>
 
-- **App desktop** (Linux, Windows, macOS): fornece um microfone virtual e recebe o áudio transmitido pelo celular.
-- **App mobile** (Android): captura o microfone do celular e transmite para o app desktop.
+- 🎙️ **O celular como microfone** no Discord, em jogos, no OBS ou em qualquer programa, sem o barulho de fundo.
+- 🎧 **O som do computador no celular**, no alto-falante ou no fone dele, ao mesmo tempo que o microfone.
+- 🔇 **Mudo por uma tecla** ou um botão do mouse que você escolhe, até no meio do jogo.
+- 🔄 **Conecta e se atualiza sozinho**: é abrir o app e falar.
+
+| | Precisa de |
+|---|---|
+| **Celular** | Android 7 ou mais novo |
+| **Linux** | PipeWire ou PulseAudio |
+| **Windows** | Windows 10 ou 11, e o VB-CABLE, que é grátis. Para ouvir o computador no celular, Windows 10 de maio de 2020 em diante |
+| **Mac** | macOS 11 ou mais novo, e o BlackHole, que é grátis. Para ouvir o computador no celular, macOS 14.2 ou mais novo |
 
 Os dois apps se encontram automaticamente na mesma rede WiFi (sem precisar digitar IP), mas ainda dá pra digitar um manualmente caso a descoberta automática não funcione na sua rede.
 
@@ -178,6 +199,7 @@ Funciona em qualquer distro com PipeWire ou PulseAudio. Instala só para o seu u
 
 ```bash
 openmic            # abrir
+openmic mute       # mutar ou ativar o microfone
 openmic update     # pegar a versão mais nova: um download de uns 20 MB
 openmic uninstall  # remover
 ```
@@ -210,9 +232,11 @@ Não existe versão para iPhone.
 
 ## Enquanto estiver conectado
 
-- **Mudo**: pelo botão do celular ou do computador, o que estiver mais perto; os dois mostram. Em "Ajustes e detalhes" dá para escolher uma tecla, uma combinação, Ctrl, Shift ou Alt sozinhos, o clique do scroll ou um botão lateral do mouse que muta e ativa com qualquer janela aberta, ou nenhuma. No Hyprland, no X11 e no Windows a tecla continua chegando ao jogo; o macOS, o KDE e o GNOME a reservam para o OpenMic, e os dois últimos perguntam antes e só aceitam teclas. Outros ambientes Wayland, como o Sway, não deixam nenhum programa ouvir teclas: crie lá um atalho que rode `openmic mute`.
+- **Mudo**: pelo botão do celular ou do computador, o que estiver mais perto; os dois mostram.
+- **Tecla de mudo**: em "Ajustes e detalhes", clique em "Tecla de mudo" e aperte o que quiser: uma tecla, uma combinação, Ctrl, Shift ou Alt sozinhos, o clique do scroll ou um botão lateral do mouse. Ela muta e ativa com qualquer janela aberta, com um som curto para você saber sem olhar. "Limpar" deixa sem nenhuma. No Hyprland, no X11 e no Windows a tecla continua chegando ao jogo; o macOS, o KDE e o GNOME a reservam para o OpenMic, e os dois últimos perguntam antes e só aceitam teclas. Outros ambientes Wayland, como o Sway, não deixam nenhum programa ouvir teclas: crie lá um atalho que rode `openmic mute`.
 - **Conecta sozinho**: abrir o app no celular já conecta no último computador, ouvindo o som dele se você estava. Desligue "Conectar sozinho" no celular se preferir escolher.
-- **Ouça o PC no celular** (no Mac, a partir do macOS 14.2; no Windows, a partir do Windows 10 de maio de 2020): ligue "Ouvir o som do PC" no celular, e tudo o que toca no computador passa a sair nele, ou no fone ligado a ele, junto com o microfone ou com ele no mudo. Para ouvir nos dois, ligue "Tocar também neste PC" no computador. Use fone, senão quem está na chamada ouve eco. Existe um pequeno atraso, e fones Bluetooth somam o deles. Na primeira vez, o Mac pede permissão para gravar o som dele; ele pode pedir de novo depois de uma atualização.
+- **Ouça o PC no celular**: ligue "Ouvir o som do PC" no celular, e tudo o que toca no computador passa a sair nele, ou no fone ligado a ele, junto com o microfone ou com ele no mudo, e com a tela apagada também. Se o celular sumir, o som volta sozinho para o computador. Para ouvir nos dois, ligue "Tocar também neste PC" no computador. Use fone, senão quem está na chamada ouve eco. Existe um pequeno atraso, e fones Bluetooth somam o deles. Na primeira vez, o Mac pede permissão para gravar o som dele; ele pode pedir de novo depois de uma atualização.
+- **Volume**: o celular vai até 200% e o computador até 500%, para microfones baixos. Sons altos são arredondados em vez de estalar.
 - **Ouça a si mesmo**: clique em "Testar microfone" no computador para ouvir exatamente o que os outros ouviriam. Use fone, senão o celular capta o próprio som e dá eco.
 - **Qualidade do áudio**: o celular oferece 16, 24 e 48 kbps (padrão), que ainda é bem pouco para o WiFi. Menor aguenta rede congestionada. A escolha fica salva.
 - **Quem está ouvindo**: o app do computador diz qual programa está usando o microfone e avisa quando o app da chamada está em outro.
@@ -220,7 +244,7 @@ Não existe versão para iPhone.
 - **Ruído de fundo**: o computador tira com o [RNNoise](https://github.com/xiph/rnnoise), uma pequena rede neural treinada para deixar só a voz, então teclado e ventilador também somem. Tudo roda no seu computador. Para música, ou com o celular longe, desligue "Redução forte" em "Ajustes e detalhes". Em Macs com processador Intel ou versões antigas do macOS, onde o RNNoise não está disponível, é usada uma redução mais simples.
 - **Cortes no áudio**: cada pedaço de voz é enviado duas vezes, então uma perda curta do WiFi geralmente nem é ouvida. Os quadros são tocados em ordem de sequência, e quadro perdido é reconstruído pelo codec em vez de dar estalo. O buffer se adapta ao seu WiFi: uns 20 ms em rede boa, mais em rede ruim, e volta a encolher depois de uma travada em vez de deixar o microfone atrasado.
 - **Sem limite de tempo**: se o WiFi cair ou o computador reiniciar, o celular reconecta sozinho, por até 30 minutos.
-- **Só o seu celular**: o computador aceita áudio exclusivamente de um aparelho que concluiu o emparelhamento, então nada mais na rede consegue empurrar som pro seu microfone virtual.
+- **Só o seu celular**: o computador aceita áudio exclusivamente de um aparelho que concluiu o emparelhamento, então nada mais na rede consegue empurrar som pro seu microfone virtual. O som do computador também vai só para esse celular, e nada sai da sua rede.
 
 ## Imagens de fundo
 
@@ -241,7 +265,7 @@ flutter test
 flutter analyze
 ```
 
-O protocolo entre os dois apps está documentado em [docs/protocol.md](docs/protocol.md). Os dois conjuntos de testes, e mais um com os dois apps juntos em um celular emulado, rodam em todo push e pull request, o do desktop em Linux, Windows e macOS.
+O protocolo entre os dois apps está documentado em [docs/protocol.md](docs/protocol.md). Os dois conjuntos de testes, e mais um com os dois apps juntos em um celular emulado, rodam em todo pull request, o do desktop em Linux, Windows e macOS.
 
 ### Feito com
 

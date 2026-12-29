@@ -44,8 +44,8 @@ sizing the encoder's output buffer per frame (`bitrate / 8 / 50` bytes for a 20 
 libopus treats that buffer as a hard ceiling and lowers quality to fit. It is a ceiling,
 not a target: quiet audio still encodes smaller.
 
-The mobile app uses `opus_flutter`/`opus_dart` to encode; the desktop uses `opuslib`
-(libopus) to decode. If the phone's encoder is unavailable it falls back to raw PCM
+The mobile app uses `opus_flutter`/`opus_dart` to encode; the desktop has libopus
+compiled in to decode. If the phone's encoder is unavailable it falls back to raw PCM
 (`AUDIO` packets), which the desktop still accepts.
 
 ## The computer's sound on the phone
@@ -117,7 +117,7 @@ First-time pairing uses a PIN-based challenge to confirm both ends see the same 
 On subsequent connections, the phone sends a **paired `HELLO`** with stored credentials:
 
 1. Phone → Desktop: `HELLO v1` (paired, includes `device_id` + `auth_token` + name)
-2. Desktop verifies `auth_token` against its encrypted store
+2. Desktop verifies `auth_token` against its stored pairings
 3. If valid → device connected, phone starts streaming immediately (no PIN)
 
 An invalid token falls through to the pairing challenge instead of being accepted.
@@ -140,12 +140,10 @@ microphone with no credentials at all.
 
 ## Credential storage
 
-The desktop stores paired devices in `~/.config/openmic/paired_devices.enc`, encrypted with
-Fernet using a key kept in the OS keyring. When no keyring backend is available it falls
-back to a key derived locally — no better than plaintext against a process running as the
-same user, but no worse than the JSON file it replaced.
+The desktop stores paired devices in `~/.config/openmic/phones.json`, readable only by the
+user on Linux and macOS.
 
-The phone stores its `device_id`/`auth_token` in the platform keystore/keychain via
+The phone stores its `device_id`/`auth_token` in Android's keystore via
 `flutter_secure_storage`.
 
 ## Audio format
@@ -197,10 +195,7 @@ a successful pairing are reused automatically on reconnect.
 
 ## Not yet decided / open questions
 
-- No stereo mode. Mono is right for a microphone, but a "line in" mode for streaming music
+- The microphone is mono only. That is right for a voice, but a "line in" mode for streaming music
   from the phone would need a channel count in the protocol.
-- The desktop can't tell the phone that its Opus decoder is missing, so a desktop without
-  libopus silently receives nothing while the phone happily streams Opus. A capability byte
-  in the `HELLO` reply would fix it.
-- No forward error correction. Opus supports in-band FEC, which would recover isolated
-  losses better than concealment does.
+- No forward error correction inside Opus: sending every packet twice covers isolated losses, and
+  costs little on WiFi.
