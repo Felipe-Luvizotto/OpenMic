@@ -606,6 +606,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     if (datagram.address != _serverAddress || _status != ConnectionStatus.streaming) return true;
     if (type == Protocol.keepAlive) {
       _link.onKeepAlive();
+      _sendVolume(); // every 2 s, in case one got lost
     } else if (type == Protocol.mute) {
       _onComputerMute(datagram.data);
     } else if (Protocol.unpack(datagram.data)['reason'] == Protocol.byeReplaced) {
@@ -717,6 +718,13 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     if (_mute.hear(parsed['version'] as int, parsed['on'] as bool)) _sendMute();
     if (_mute.on != before) setState(() {});
   }
+
+  void _onMicVolume(int percent) {
+    setState(() => _micVolume = percent);
+    _sendVolume();
+  }
+
+  void _sendVolume() => _sendNote(Protocol.packVolume(_micVolume));
 
   void _sendMute() => _sendNote(Protocol.packMute(_mute.version, _mute.on));
 
@@ -842,6 +850,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
             unawaited(_handleConnectionLost());
           }
         });
+        _sendVolume();
         if (_listen != ListenState.off) {
           setState(() => _listen = ListenState.starting);
           unawaited(_startListening());
@@ -1119,7 +1128,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         listen: _listen,
         onListen: _onListen,
         micVolume: _micVolume,
-        onMicVolume: (int percent) => setState(() => _micVolume = percent),
+        onMicVolume: _onMicVolume,
         onMicVolumeEnd: _saveMicVolume,
         onBitrateChanged: _onBitrateChanged,
         updateReady: _updateLabel != null,

@@ -19,6 +19,10 @@ pub const SPEAKER: u8 = 0x0B;
 /// highest counter wins, so either side can mute and both agree.
 pub const MUTE: u8 = 0x0C;
 
+/// The phone's own volume, in percent. It is already in the sound; whoever
+/// evens the loudness needs it to leave that choice alone.
+pub const VOLUME: u8 = 0x0D;
+
 pub const SHARE_STARTING: u8 = 0;
 pub const SHARE_ON: u8 = 1;
 pub const SHARE_FAILED: u8 = 2;
@@ -43,6 +47,7 @@ pub enum Packet<'a> {
     PairResponse(&'a [u8]),
     Listen(bool),
     Mute { version: u32, on: bool },
+    Volume(u8),
 }
 
 /// `None` for anything malformed or not meant for the desktop.
@@ -80,6 +85,7 @@ pub fn parse(packet: &[u8]) -> Option<Packet<'_>> {
             let version = u32::from_be_bytes(rest.get(..4)?.try_into().ok()?);
             Some(Packet::Mute { version, on: *rest.get(4)? != 0 })
         }
+        VOLUME => Some(Packet::Volume(*rest.first()?)),
         LISTEN => Some(Packet::Listen(*rest.first()? != 0)),
         _ => None,
     }
@@ -144,7 +150,7 @@ mod tests {
 
     #[test]
     fn garbage_is_ignored() {
-        for packet in [&[][..], &[HELLO], &[HELLO, 1], &[99, 1, 2], &[AUDIO], &[PAIR_CHAL, 1], &[LISTEN], &[MUTE, 0, 0, 0, 1]] {
+        for packet in [&[][..], &[HELLO], &[HELLO, 1], &[99, 1, 2], &[AUDIO], &[PAIR_CHAL, 1], &[LISTEN], &[VOLUME], &[MUTE, 0, 0, 0, 1]] {
             assert_eq!(parse(packet), None);
         }
     }

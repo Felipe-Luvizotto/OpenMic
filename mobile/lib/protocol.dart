@@ -29,6 +29,10 @@ class Protocol {
   /// Both ways: how often the mute was changed, and whether it is on.
   static const int mute = 0x0C;
 
+  /// The volume chosen here, in percent: already in the sound, and said so
+  /// that the computer doesn't undo it when it evens the loudness.
+  static const int volume = 0x0D;
+
   /// BYE reason: another phone took over the microphone.
   static const int byeReplaced = 0x01;
 
@@ -118,6 +122,8 @@ class Protocol {
   }
 
   static Uint8List packListen(bool on) => Uint8List.fromList(<int>[listen, if (on) 1 else 0]);
+
+  static Uint8List packVolume(int percent) => Uint8List.fromList(<int>[volume, percent]);
 
   static Uint8List packMute(int version, bool on) {
     final Uint8List packet = Uint8List(6);

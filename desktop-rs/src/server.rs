@@ -94,7 +94,7 @@ impl<F: FnMut(Event)> Session<F> {
             Some(Packet::Bye) if self.source.as_ref().is_some_and(|s| s.address == from) => {
                 self.source = None;
                 self.stop_listening();
-                self.bridge.forget_mute();
+                self.bridge.forget_phone();
                 (self.on_event)(Event::Disconnected { address: from });
             }
             Some(Packet::Mute { version, on }) if self.accepts(from, now) => {
@@ -102,6 +102,7 @@ impl<F: FnMut(Event)> Session<F> {
                     (self.on_event)(Event::Muted);
                 }
             }
+            Some(Packet::Volume(percent)) if self.accepts(from, now) => self.bridge.set_phone_volume(percent),
             Some(Packet::Listen(true)) if self.accepts(from, now) => {
                 if self.listening.replace(now).is_none() {
                     (self.on_event)(Event::Listening(true));
@@ -163,7 +164,7 @@ impl<F: FnMut(Event)> Session<F> {
             self.replaced = HashSet::from([old.address]);
             self.replies.push((old.address, vec![proto::BYE, proto::BYE_REPLACED]));
             self.stop_listening();
-            self.bridge.forget_mute();
+            self.bridge.forget_phone();
         }
         self.replaced.remove(&address);
         self.source = Some(Source { address, id, heard: now });
@@ -462,6 +463,21 @@ mod tests {
         desk.send(phone(2), &[proto::LISTEN, 1]);
         desk.send(phone(2), &[proto::BYE]);
         assert_eq!(desk.session.listener(), None);
+    }
+
+    #[test]
+    fn only_the_connected_phone_sets_its_volume_and_leaving_forgets_it() {
+        let mut desk = Desk::new("volume");
+        let volume = |desk: &Desk| desk.session.bridge.phone_volume();
+        desk.send(phone(1), &[proto::VOLUME, 50]);
+        assert_eq!(volume(&desk), 1.0, "a stranger");
+        desk.pair(phone(1));
+        desk.send(phone(1), &[proto::VOLUME, 50]);
+        assert_eq!(volume(&desk), 0.5);
+        desk.send(phone(1), &[proto::VOLUME, 0]);
+        assert_eq!(volume(&desk), 0.2, "nonsense must not divide by nothing");
+        desk.send(phone(1), &[proto::BYE]);
+        assert_eq!(volume(&desk), 1.0);
     }
 
     #[test]
