@@ -20,6 +20,7 @@ Every packet starts with a 1-byte type tag.
 | `PAIR_ACK`  | 0x06  | device_id (16B) + auth_token (16B) |
 | `KEEPALIVE` | 0x08  | (empty), desktop → phone |
 | `MUTE`      | 0x0C  | both ways: 4-byte big-endian count of changes + `0x01` muted or `0x00` not |
+| `VOLUME`    | 0x0D  | phone → desktop: the phone's own volume in percent, one byte. Already applied to the audio; said on every change and every 2 s so that evening the loudness doesn't undo it |
 | `LISTEN`    | 0x09  | phone → desktop: `0x01` = send me the computer's sound, `0x00` = stop |
 | `LISTENING` | 0x0A  | the answer: `0x01` = on, `0x02` = failed, will try again, `0x03` = this system can't yet |
 | `SPEAKER`   | 0x0B  | desktop → phone: 4-byte big-endian sequence number + Opus-encoded stereo frame |

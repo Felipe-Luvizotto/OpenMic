@@ -67,6 +67,7 @@ pub struct Bridge {
     incoming: Mutex<JitterBuffer<Frame>>,
     arrivals: Mutex<Arrivals>,
     gain_percent: AtomicU32,
+    phone_percent: AtomicU8,
     pub denoise: AtomicBool,
     /// Remove everything but speech, not only steady noise.
     pub voice_only: AtomicBool,
@@ -90,6 +91,7 @@ impl Default for Bridge {
             incoming: Mutex::default(),
             arrivals: Mutex::default(),
             gain_percent: AtomicU32::new(100),
+            phone_percent: AtomicU8::new(100),
             denoise: AtomicBool::new(true),
             voice_only: AtomicBool::new(true),
             studio: AtomicBool::new(true),
@@ -132,8 +134,19 @@ impl Bridge {
         changed
     }
 
-    pub fn forget_mute(&self) {
+    /// The volume chosen on the phone, already in the sound it sends.
+    pub fn set_phone_volume(&self, percent: u8) {
+        self.phone_percent.store(percent.clamp(20, 200), Relaxed);
+    }
+
+    pub fn phone_volume(&self) -> f32 {
+        f32::from(self.phone_percent.load(Relaxed)) / 100.0
+    }
+
+    /// What only that phone had chosen.
+    pub fn forget_phone(&self) {
         *lock(&self.mute) = Mute::default();
+        self.phone_percent.store(100, Relaxed);
     }
 
     /// A phone just connected: its counter starts over.
@@ -170,7 +183,7 @@ impl Bridge {
     pub fn clear(&self) {
         *lock(&self.incoming) = JitterBuffer::default();
         *lock(&self.arrivals) = Arrivals::default();
-        self.forget_mute();
+        self.forget_phone();
         self.level.store(0, Relaxed);
     }
 }
@@ -245,7 +258,7 @@ impl Renderer {
                 self.denoiser = None;
             }
             if bridge.studio.load(Relaxed) {
-                self.studio.get_or_insert_default().process(&mut pcm);
+                self.studio.get_or_insert_default().process(&mut pcm, bridge.phone_volume());
             } else {
                 self.studio = None;
             }

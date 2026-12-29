@@ -344,6 +344,7 @@ pub struct Studio {
     de_esser: DeEsser,
     loudness: Loudness,
     limiter: Limiter,
+    volume: f32,
 }
 
 impl Default for Studio {
@@ -355,17 +356,20 @@ impl Default for Studio {
             de_esser: DeEsser::new(),
             loudness: Loudness { level: SPEECH_LEVEL, lift: 0.0, known: false, peak: 0.0, gain: 1.0 },
             limiter: Limiter::new(),
+            volume: 1.0,
         }
     }
 }
 
 impl Studio {
-    pub fn process(&mut self, pcm: &mut [i16]) {
+    /// `volume` is what the phone multiplied the voice by: taken out first and
+    /// put back last, or evening the loudness would undo it.
+    pub fn process(&mut self, pcm: &mut [i16], volume: f32) {
         let mut block = [0f32; BLOCK];
         for piece in pcm.chunks_mut(BLOCK) {
             let block = &mut block[..piece.len()];
             for (value, sample) in block.iter_mut().zip(piece.iter()) {
-                *value = self.rumble.run(f32::from(*sample) / 32768.0);
+                *value = self.rumble.run(f32::from(*sample) / 32768.0 / volume);
             }
             self.rumble.settle();
             let power = |block: &[f32]| to_db(block.iter().map(|x| x * x).sum::<f32>() / block.len() as f32);
@@ -374,6 +378,12 @@ impl Studio {
             self.de_esser.process(block);
             let level = power(block);
             self.loudness.process(block, level, speech);
+            // Over the block, as a jump would click.
+            let step = (volume - self.volume) / block.len() as f32;
+            for value in block.iter_mut() {
+                self.volume += step;
+                *value *= self.volume;
+            }
             self.limiter.process(block);
             for (sample, value) in piece.iter_mut().zip(block.iter()) {
                 *sample = (value * 32767.0) as i16;
@@ -405,9 +415,13 @@ mod tests {
         wave.iter().map(|x| (x / most * peak * 32767.0) as i16).collect()
     }
 
-    fn treated(mut pcm: Vec<i16>) -> Vec<i16> {
+    fn treated(pcm: Vec<i16>) -> Vec<i16> {
+        treated_at(pcm, 1.0)
+    }
+
+    fn treated_at(mut pcm: Vec<i16>, volume: f32) -> Vec<i16> {
         let mut studio = Studio::default();
-        pcm.chunks_mut(960).for_each(|frame| studio.process(frame));
+        pcm.chunks_mut(960).for_each(|frame| studio.process(frame, volume));
         pcm
     }
 
@@ -431,6 +445,15 @@ mod tests {
         let (least, most) = (levels.iter().copied().fold(0.0, f32::min), levels.iter().copied().fold(-99.0, f32::max));
         assert!(most - least < 3.0, "{levels:?}");
         assert!((-26.0..-16.0).contains(&most), "{levels:?}");
+    }
+
+    #[test]
+    fn the_volume_chosen_on_the_phone_is_kept() {
+        // The phone has already multiplied what it sends.
+        let at = |volume: f32| level(&treated_at(voice(10, 0.2 * volume, -6.0), volume)[SECOND * 6..]);
+        let usual = at(1.0);
+        assert!((at(0.2) - usual + 14.0).abs() < 1.0, "{} and {usual}", at(0.2));
+        assert!(at(2.0) - usual > 3.0, "{} and {usual}", at(2.0));
     }
 
     #[test]

@@ -14,7 +14,7 @@ fn main() -> std::io::Result<()> {
     for frame in pcm.chunks(960) {
         let mut frame = denoiser.as_mut().map_or_else(|| frame.to_vec(), |denoiser| denoiser.process(frame));
         if let Some(studio) = &mut studio {
-            studio.process(&mut frame);
+            studio.process(&mut frame, 1.0);
         }
         out.extend(frame.iter().flat_map(|s| s.to_le_bytes()));
     }
