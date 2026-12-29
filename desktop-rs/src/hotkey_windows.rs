@@ -1,4 +1,4 @@
-//! Looks at the key many times a second. Unlike a shortcut of the system,
+//! Looks at the key, or button, many times a second. Unlike a shortcut of the system,
 //! this leaves the key to the other programs too.
 
 use super::{Key, Modifiers, Problem, Shortcut};
@@ -14,6 +14,8 @@ pub struct Listener(Arc<AtomicBool>);
 fn code(key: Key) -> Option<i32> {
     match key {
         Key::Named(named) => Some(named.windows.into()),
+        Key::Modifier(key) => Some(key.windows.into()),
+        Key::Mouse(button) => Some(button.windows.into()),
         Key::Letter(letter) => {
             // By this keyboard's own layout; the high byte is its modifiers.
             let found = unsafe { VkKeyScanW(u16::try_from(letter as u32).ok()?) };
@@ -67,7 +69,9 @@ impl Drop for Listener {
 mod tests {
     use super::*;
     use std::sync::mpsc::channel;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        keybd_event, mouse_event, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP,
+    };
 
     #[test]
     fn hears_the_key_once_and_no_other() {
@@ -94,5 +98,15 @@ mod tests {
         tap(0x7c);
         assert_eq!(presses.try_iter().count(), 0);
         assert_eq!(code(Key::Letter('p')), Some(0x50));
+
+        let (pressed, presses) = channel();
+        let _listener =
+            Listener::start(Shortcut::parse("Mouse back").unwrap(), move || pressed.send(()).unwrap(), |_| {}).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        for (what, side) in [(MOUSEEVENTF_XDOWN, 2), (MOUSEEVENTF_XUP, 2), (MOUSEEVENTF_XDOWN, 1), (MOUSEEVENTF_XUP, 1)] {
+            unsafe { mouse_event(what, 0, 0, side, 0) };
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert_eq!(presses.try_iter().count(), 1);
     }
 }

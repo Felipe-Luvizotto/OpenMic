@@ -57,21 +57,27 @@ impl Drop for Listener {
     }
 }
 
-/// As xkbcommon, and so all of Linux, calls it.
+/// As xkbcommon calls it, and so all of Linux.
 fn xkb_name(key: Key) -> String {
     match key {
         Key::Named(named) => named.xkb.into(),
+        // These two are Hyprland's own. By name, it would not hear a modifier
+        // while another key is held, as when walking in a game.
+        Key::Modifier(key) => format!("code:{}", key.keycode),
+        Key::Mouse(button) => format!("mouse:{}", button.linux),
         Key::Letter(letter) if letter.is_ascii_alphanumeric() => letter.into(),
         Key::Letter(letter) => format!("U{:04X}", letter as u32),
     }
 }
 
-fn keysym(key: Key) -> u32 {
+fn keysyms(key: Key) -> Vec<u32> {
     match key {
-        Key::Named(named) => named.keysym,
+        Key::Named(named) => vec![named.keysym],
+        Key::Modifier(key) => key.keysyms.into(),
+        Key::Mouse(_) => vec![],
         // Latin letters are their own number; the rest came later.
-        Key::Letter(letter) if (letter as u32) < 0x100 => letter as u32,
-        Key::Letter(letter) => 0x0100_0000 | letter as u32,
+        Key::Letter(letter) if (letter as u32) < 0x100 => vec![letter as u32],
+        Key::Letter(letter) => vec![0x0100_0000 | letter as u32],
     }
 }
 
@@ -179,7 +185,9 @@ fn find_bind(binds: &str, shortcut: Shortcut) -> Bind {
     let key = xkb_name(shortcut.key);
     let binds: Vec<serde_json::Value> = serde_json::from_str(binds).unwrap_or_default();
     let mut found = binds.iter().filter(|bind| {
-        bind["modmask"].as_u64() == Some(mask) && bind["key"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(&key))
+        let named = bind["key"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(&key));
+        let numbered = bind["keycode"].as_u64().is_some_and(|code| code != 0 && key == format!("code:{code}"));
+        bind["modmask"].as_u64() == Some(mask) && (named || numbered)
     });
     match found.next() {
         None => Bind::Free,
@@ -197,7 +205,10 @@ fn listen_on_x11(shortcut: Shortcut, on_press: impl Fn() + Send + 'static) -> Re
     let (connection, screen) = x11rb::connect(None).map_err(text)?;
     let root = connection.setup().roots[screen].root;
     connection.xinput_xi_query_version(2, 2).map_err(text)?.reply().map_err(text)?;
-    let mask = XIEventMask::RAW_KEY_PRESS | XIEventMask::RAW_KEY_RELEASE;
+    let mask = XIEventMask::RAW_KEY_PRESS
+        | XIEventMask::RAW_KEY_RELEASE
+        | XIEventMask::RAW_BUTTON_PRESS
+        | XIEventMask::RAW_BUTTON_RELEASE;
     connection
         .xinput_xi_select_events(root, &[EventMask { deviceid: Device::ALL_MASTER.into(), mask: vec![mask] }])
         .map_err(text)?
@@ -213,10 +224,11 @@ fn listen_on_x11(shortcut: Shortcut, on_press: impl Fn() + Send + 'static) -> Re
             .filter_map(|(symbols, code)| symbols.iter().any(|symbol| wanted.contains(symbol)).then_some(code))
             .collect()
     };
-    let codes = codes_of(&[keysym(shortcut.key)]);
+    let codes = codes_of(&keysyms(shortcut.key));
+    let button = if let Key::Mouse(button) = shortcut.key { Some(button.x11) } else { None };
     // Left and right, in the order of `Modifiers`.
     let modifiers = [[0xffe3, 0xffe4], [0xffe9, 0xffea], [0xffe1, 0xffe2], [0xffeb, 0xffec]].map(|both| codes_of(&both));
-    if codes.is_empty() {
+    if codes.is_empty() && button.is_none() {
         return Err(Problem::Other(format!("this keyboard has no {shortcut}")));
     }
 
@@ -228,7 +240,7 @@ fn listen_on_x11(shortcut: Shortcut, on_press: impl Fn() + Send + 'static) -> Re
         let mut down = Vec::new();
         while !stop.load(Relaxed) {
             match connection.poll_for_event() {
-                Ok(Some(Event::XinputRawKeyPress(event))) if codes.contains(&event.detail) => {
+                Ok(Some(event)) if is_press(&event, &codes, button) => {
                     let [ctrl, alt, shift, meta] =
                         modifiers.each_ref().map(|codes| codes.iter().any(|code| down.contains(code)));
                     if !held && shortcut.modifiers.are_in(Modifiers { ctrl, alt, shift, meta }) {
@@ -245,6 +257,7 @@ fn listen_on_x11(shortcut: Shortcut, on_press: impl Fn() + Send + 'static) -> Re
                     held &= !codes.contains(&event.detail);
                     down.retain(|code| *code != event.detail);
                 }
+                Ok(Some(Event::XinputRawButtonRelease(event))) => held &= button != Some(event.detail),
                 Ok(Some(_)) => {}
                 Ok(None) => std::thread::sleep(Duration::from_millis(15)),
                 Err(_) => return,
@@ -252,6 +265,14 @@ fn listen_on_x11(shortcut: Shortcut, on_press: impl Fn() + Send + 'static) -> Re
         }
     });
     Ok(stopping)
+}
+
+fn is_press(event: &Event, codes: &[u32], button: Option<u32>) -> bool {
+    match event {
+        Event::XinputRawKeyPress(event) => codes.contains(&event.detail),
+        Event::XinputRawButtonPress(event) => button == Some(event.detail),
+        _ => false,
+    }
 }
 
 // ----------------------------------------------------------------- Portal
@@ -276,6 +297,9 @@ impl Portal {
         let shortcuts = Proxy::new(&connection, PORTAL, PORTAL_PATH, SHORTCUTS).map_err(|error| error.to_string())?;
         if shortcuts.get_property::<u32>("version").is_err() {
             return Err(Problem::Unsupported);
+        }
+        if matches!(shortcut.key, Key::Modifier(_) | Key::Mouse(_)) {
+            return Err(Problem::OnlyKeys);
         }
         let ours = connection.clone();
         std::thread::spawn(move || {
@@ -365,13 +389,17 @@ mod tests {
         let made = lua(Shortcut::parse("Ctrl+Super+P").unwrap(), "x");
         assert!(made.contains(r#"hl.bind("SUPER + CTRL + p""#) && made.contains("ignore_mods = false"), "{made}");
         assert_eq!(xkb_name(Key::Letter('ç')), "U00E7");
+        assert!(lua(Shortcut::parse("Mouse back").unwrap(), "x").contains(r#"hl.bind("mouse:275""#));
+        assert!(lua(Shortcut::parse("Left Ctrl").unwrap(), "x").contains(r#"hl.bind("code:37""#));
     }
 
     #[test]
     fn older_hyprland_keeps_what_the_key_already_does() {
-        let binds = r#"[{"modmask": 64, "key": "P", "description": ""}, {"modmask": 0, "key": "F9", "description": "OpenMic"}]"#;
+        let binds = r#"[{"modmask": 64, "key": "P", "description": ""}, {"modmask": 0, "key": "F9", "description": "OpenMic"},
+            {"modmask": 0, "key": "", "keycode": 37, "description": "OpenMic"}]"#;
         let find = |text| find_bind(binds, Shortcut::parse(text).unwrap());
         assert_eq!([find("Super+P"), find("P"), find("F9")], [Bind::Taken, Bind::Free, Bind::Ours]);
+        assert_eq!([find("Left Ctrl"), find("Middle click")], [Bind::Ours, Bind::Free]);
     }
 
     #[test]

@@ -224,10 +224,15 @@ impl App {
         window.on_volume_changed(|percent| with(|app| app.set_volume(percent)));
         window.on_denoise_toggled(|on| with(|app| app.set_denoise(on)));
         window.on_voice_only_toggled(|on| with(|app| app.set_voice_only(on)));
-        window.on_mute_key_typed(|text, ctrl, alt, shift, meta| {
+        window.on_mute_key_typed(|kind, text, ctrl, alt, shift, meta| {
             // Slint calls Command "control" on a Mac, and Control "meta".
             let (ctrl, meta) = if cfg!(target_os = "macos") { (meta, ctrl) } else { (ctrl, meta) };
-            let shortcut = Shortcut::from_typed(&text, hotkey::Modifiers { ctrl, alt, shift, meta });
+            let modifiers = hotkey::Modifiers { ctrl, alt, shift, meta };
+            let shortcut = match kind {
+                Press::Key => Shortcut::from_typed(&text, modifiers),
+                Press::Modifier => Shortcut::from_modifier(&text),
+                Press::Mouse => Shortcut::from_mouse(&text, modifiers),
+            };
             if let Some(shortcut) = shortcut {
                 later(move |app| app.set_mute_key(shortcut.to_string()));
             }
@@ -428,6 +433,10 @@ impl App {
             hotkey::Problem::Unsupported => self.say(
                 "This desktop doesn't let programs hear keys. Make a shortcut in its settings that runs: openmic mute",
                 "Este sistema não deixa os programas ouvirem teclas. Crie um atalho nos ajustes dele que rode: openmic mute",
+            ),
+            hotkey::Problem::OnlyKeys => self.say(
+                "This desktop doesn't offer the mouse, nor Ctrl, Shift or Alt alone. Choose another key.",
+                "Este sistema não aceita o mouse, nem Ctrl, Shift ou Alt sozinhos. Escolha outra tecla.",
             ),
             hotkey::Problem::Other(error) => {
                 self.say(&format!("It is not working: {error}"), &format!("Não está funcionando: {error}"))
@@ -791,7 +800,8 @@ impl App {
         window.set_error(text(self.error.clone()));
         window.set_sharing(self.speaker.is_some());
         window.set_muted(muted);
-        window.set_mute_key(text(self.settings.mute_key.clone()));
+        let mute_key = Shortcut::parse(&self.settings.mute_key).map(|key| key.describe(self.pt));
+        window.set_mute_key(text(mute_key.unwrap_or_default()));
         window.set_mute_key_problem(text(self.mute_key_problem.clone()));
         window.set_testing(self.test.is_some());
         window.set_need_cable(self.cable_missing);

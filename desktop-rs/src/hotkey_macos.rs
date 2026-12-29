@@ -1,9 +1,13 @@
-//! A shortcut of the system. Only hearing the key, without taking it from
+//! A shortcut of the system, or, for the mouse and for modifiers alone, which
+//! can't be one, a look at them many times a second. Only hearing the key, without taking it from
 //! the other programs, would need the permission that keyloggers ask for.
 
-use super::{Key, Problem, Shortcut};
+use super::{Key, Modifiers, Problem, Shortcut};
 use std::ffi::c_void;
 use std::ptr::{null_mut, NonNull};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::Arc;
+use std::time::Duration;
 
 #[repr(C)]
 struct EventType {
@@ -33,12 +37,51 @@ extern "C" {
     fn UnregisterEventHotKey(key: *mut c_void) -> i32;
 }
 
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    fn CGEventSourceFlagsState(source: i32) -> u64;
+    fn CGEventSourceButtonState(source: i32, button: u32) -> bool;
+}
+
+/// Everything held just now, in this session.
+const SESSION: i32 = 0;
+
+fn is_held(key: Key) -> bool {
+    match key {
+        Key::Modifier(key) => key.mac & unsafe { CGEventSourceFlagsState(SESSION) } != 0,
+        Key::Mouse(button) => unsafe { CGEventSourceButtonState(SESSION, button.mac) },
+        Key::Named(_) | Key::Letter(_) => false,
+    }
+}
+
+fn watch(shortcut: Shortcut, on_press: impl Fn() + Send + 'static) -> Arc<AtomicBool> {
+    let stopping = Arc::new(AtomicBool::new(false));
+    let stop = stopping.clone();
+    std::thread::spawn(move || {
+        let mut held = is_held(shortcut.key);
+        while !stop.load(Relaxed) {
+            let now = is_held(shortcut.key);
+            if now && !held {
+                let flags = unsafe { CGEventSourceFlagsState(SESSION) };
+                let has = |bit: u32| flags >> bit & 1 != 0;
+                if shortcut.modifiers.are_in(Modifiers { ctrl: has(18), alt: has(19), shift: has(17), meta: has(20) }) {
+                    on_press();
+                }
+            }
+            held = now;
+            std::thread::sleep(Duration::from_millis(12));
+        }
+    });
+    stopping
+}
+
 /// Where each key is on Apple's keyboards, from 0.
 const PLACES: &str = "asdfhgzxcv\0bqweryt123465=97-80]ou[ip\0lj'k;\\,/nm.";
 
 fn code(key: Key) -> Option<u32> {
     match key {
         Key::Named(named) => named.mac.map(u32::from),
+        Key::Modifier(_) | Key::Mouse(_) => None,
         Key::Letter('`') => Some(50),
         Key::Letter(letter) => PLACES.chars().position(|place| place == letter).map(|place| place as u32),
     }
@@ -46,7 +89,12 @@ fn code(key: Key) -> Option<u32> {
 
 type OnPress = Box<dyn Fn()>;
 
-pub struct Listener {
+pub enum Listener {
+    Registered(Registered),
+    Watched(Arc<AtomicBool>),
+}
+
+pub struct Registered {
     key: *mut c_void,
     handler: *mut c_void,
     on_press: NonNull<OnPress>,
@@ -64,6 +112,25 @@ impl Listener {
         on_press: impl Fn() + Send + 'static,
         _on_problem: impl FnOnce(Problem) + Send + 'static,
     ) -> Result<Self, Problem> {
+        if matches!(shortcut.key, Key::Modifier(_) | Key::Mouse(_)) {
+            return Ok(Self::Watched(watch(shortcut, on_press)));
+        }
+        Registered::start(shortcut, on_press).map(Self::Registered)
+    }
+
+    pub fn refresh(&self) {}
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        if let Self::Watched(stopping) = self {
+            stopping.store(true, Relaxed);
+        }
+    }
+}
+
+impl Registered {
+    fn start(shortcut: Shortcut, on_press: impl Fn() + Send + 'static) -> Result<Self, Problem> {
         let place = code(shortcut.key).ok_or_else(|| format!("this keyboard has no {shortcut}"))?;
         let held = shortcut.modifiers;
         let modifiers = u32::from(held.meta) << 8 | u32::from(held.shift) << 9 | u32::from(held.alt) << 11
@@ -84,11 +151,9 @@ impl Listener {
         }
         Ok(this)
     }
-
-    pub fn refresh(&self) {}
 }
 
-impl Drop for Listener {
+impl Drop for Registered {
     fn drop(&mut self) {
         // Safety: each was made by the function that these undo.
         unsafe {
@@ -120,6 +185,11 @@ mod tests {
     fn the_system_takes_the_shortcut_and_gives_it_back() {
         for _ in 0..2 {
             Listener::start(Shortcut::parse("Ctrl+Alt+F18").unwrap(), || {}, |_| {}).expect("refused");
+        }
+        for text in ["Left Ctrl", "Mouse back"] {
+            let shortcut = Shortcut::parse(text).unwrap();
+            assert!(!is_held(shortcut.key), "nobody is touching this computer");
+            Listener::start(shortcut, || {}, |_| {}).expect("refused");
         }
     }
 }
