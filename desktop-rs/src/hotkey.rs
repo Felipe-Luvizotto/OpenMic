@@ -21,6 +21,8 @@ pub enum Problem {
     /// This desktop has no way for programs to hear keys: a shortcut made in
     /// its own settings can run `openmic mute`.
     Unsupported,
+    /// This desktop only offers keys that aren't Ctrl, Shift or Alt alone.
+    OnlyKeys,
     Other(String),
 }
 
@@ -91,9 +93,56 @@ const NAMED: &[Named] = named! {
     "Space" ' ' "space" 0x20 0x20 Some(49);
 };
 
+/// Ctrl, Shift or Alt, on its own.
+#[derive(Debug, PartialEq)]
+#[allow(dead_code)]
+pub struct ModifierKey {
+    pub label: &'static str,
+    pub portuguese: &'static str,
+    typed: char,
+    pub keysyms: &'static [u32],
+    /// Where it is on every keyboard, as Linux counts.
+    pub keycode: u32,
+    pub windows: u16,
+    /// Its bit among the keys being held.
+    pub mac: u64,
+}
+
+const MODIFIER_KEYS: &[ModifierKey] = &[
+    ModifierKey { label: "Left Ctrl", portuguese: "Ctrl esquerdo", typed: '\u{11}', keysyms: &[0xffe3], keycode: 37, windows: 0xa2, mac: 0x1 },
+    ModifierKey { label: "Right Ctrl", portuguese: "Ctrl direito", typed: '\u{16}', keysyms: &[0xffe4], keycode: 105, windows: 0xa3, mac: 0x2000 },
+    ModifierKey { label: "Left Shift", portuguese: "Shift esquerdo", typed: '\u{10}', keysyms: &[0xffe1], keycode: 50, windows: 0xa0, mac: 0x2 },
+    ModifierKey { label: "Right Shift", portuguese: "Shift direito", typed: '\u{15}', keysyms: &[0xffe2], keycode: 62, windows: 0xa1, mac: 0x4 },
+    ModifierKey { label: "Left Alt", portuguese: "Alt esquerdo", typed: '\u{12}', keysyms: &[0xffe9], keycode: 64, windows: 0xa4, mac: 0x20 },
+    // Alt Gr on many keyboards, which has a symbol of its own.
+    ModifierKey { label: "Right Alt", portuguese: "Alt direito", typed: '\u{13}', keysyms: &[0xffea, 0xfe03], keycode: 108, windows: 0xa5, mac: 0x40 },
+];
+
+/// Left and right would leave the computer without a mouse.
+#[derive(Debug, PartialEq)]
+#[allow(dead_code)]
+pub struct MouseButton {
+    pub label: &'static str,
+    pub portuguese: &'static str,
+    /// What the window calls it.
+    typed: &'static str,
+    pub linux: u32,
+    pub x11: u32,
+    pub windows: u16,
+    pub mac: u32,
+}
+
+const MOUSE_BUTTONS: &[MouseButton] = &[
+    MouseButton { label: "Middle click", portuguese: "Clique do scroll", typed: "middle", linux: 274, x11: 2, windows: 4, mac: 2 },
+    MouseButton { label: "Mouse back", portuguese: "Mouse: voltar", typed: "back", linux: 275, x11: 8, windows: 5, mac: 3 },
+    MouseButton { label: "Mouse forward", portuguese: "Mouse: avançar", typed: "forward", linux: 276, x11: 9, windows: 6, mac: 4 },
+];
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
     Named(&'static Named),
+    Modifier(&'static ModifierKey),
+    Mouse(&'static MouseButton),
     /// In lower case.
     Letter(char),
 }
@@ -137,6 +186,27 @@ impl Shortcut {
         Some(Self { modifiers, key: Key::Letter(typed.to_lowercase().next()?) })
     }
 
+    /// From a modifier let go before any other key was pressed.
+    pub fn from_modifier(text: &str) -> Option<Self> {
+        let key = MODIFIER_KEYS.iter().find(|key| text.chars().eq([key.typed]))?;
+        Some(Self { modifiers: Modifiers::default(), key: Key::Modifier(key) })
+    }
+
+    pub fn from_mouse(button: &str, modifiers: Modifiers) -> Option<Self> {
+        let button = MOUSE_BUTTONS.iter().find(|known| known.typed == button)?;
+        Some(Self { modifiers, key: Key::Mouse(button) })
+    }
+
+    /// For people, who may not speak English.
+    pub fn describe(&self, portuguese: bool) -> String {
+        let (label, local) = match self.key {
+            Key::Modifier(key) if portuguese => (key.label, key.portuguese),
+            Key::Mouse(button) if portuguese => (button.label, button.portuguese),
+            _ => return self.to_string(),
+        };
+        self.to_string().replace(label, local)
+    }
+
     /// The opposite of `to_string`.
     pub fn parse(text: &str) -> Option<Self> {
         let mut modifiers = Modifiers::default();
@@ -155,6 +225,12 @@ impl Shortcut {
         if let Some(named) = NAMED.iter().find(|named| named.label == rest) {
             return Some(Self { modifiers, key: Key::Named(named) });
         }
+        if let Some(key) = MODIFIER_KEYS.iter().find(|key| key.label == rest) {
+            return Some(Self { modifiers, key: Key::Modifier(key) });
+        }
+        if let Some(button) = MOUSE_BUTTONS.iter().find(|button| button.label == rest) {
+            return Some(Self { modifiers, key: Key::Mouse(button) });
+        }
         Self::from_typed(rest, modifiers)
     }
 }
@@ -169,6 +245,8 @@ impl std::fmt::Display for Shortcut {
         }
         match self.key {
             Key::Named(named) => f.write_str(named.label),
+            Key::Modifier(key) => f.write_str(key.label),
+            Key::Mouse(button) => f.write_str(button.label),
             Key::Letter(letter) => write!(f, "{}", letter.to_uppercase()),
         }
     }
@@ -194,6 +272,18 @@ mod tests {
             assert_eq!(shortcut.to_string(), shown);
             assert_eq!(Shortcut::parse(shown), Some(shortcut), "{shown}");
         }
+    }
+
+    #[test]
+    fn modifiers_alone_and_the_mouse_count_too() {
+        let ctrl = Shortcut::from_modifier("\u{11}").unwrap();
+        assert_eq!((ctrl.to_string(), ctrl.describe(true)), ("Left Ctrl".into(), "Ctrl esquerdo".into()));
+        assert_eq!(Shortcut::parse("Left Ctrl"), Some(ctrl));
+        let shift = Modifiers { shift: true, ..Default::default() };
+        let side = Shortcut::from_mouse("back", shift).unwrap();
+        assert_eq!((side.to_string(), side.describe(true)), ("Shift+Mouse back".into(), "Shift+Mouse: voltar".into()));
+        assert_eq!(Shortcut::parse("Shift+Mouse back"), Some(side));
+        assert_eq!((Shortcut::from_modifier("a"), Shortcut::from_mouse("left", shift)), (None, None));
     }
 
     #[test]

@@ -1,3 +1,5 @@
+export enum Press { key, modifier, mouse }
+
 export struct Phone { id: string, name: string }
 
 export global Lang { in property <bool> pt; }
@@ -158,7 +160,9 @@ component Toggle inherits Rectangle {
 component KeyField inherits Rectangle {
     in property <string> key;
     out property <bool> waiting;
-    callback typed(string, bool, bool, bool, bool) -> bool;
+    callback typed(Press, string, bool, bool, bool, bool) -> bool;
+    // Pressed and not let go yet: the start of a combination, or all of it.
+    property <string> modifier;
     height: 36px;
     min-width: max(120px, label.preferred-width + 28px);
     border-radius: 8px;
@@ -168,9 +172,9 @@ component KeyField inherits Rectangle {
     accessible-role: button;
     accessible-label: (Lang.pt ? "Tecla de mudo: " : "Mute key: ") + label.text;
     accessible-action-default => { root.wait(); }
-    function wait() { root.waiting = true; focus.focus(); }
+    function wait() { root.modifier = ""; root.waiting = true; focus.focus(); }
     label := Label {
-        text: root.waiting ? (Lang.pt ? "Aperte a tecla..." : "Press the key...")
+        text: root.waiting ? (Lang.pt ? "Aperte agora..." : "Press it now...")
             : root.key != "" ? root.key : (Lang.pt ? "Nenhuma" : "None");
         horizontal-alignment: center;
         color: root.waiting || root.key == "" ? Theme.muted : Theme.text;
@@ -184,8 +188,16 @@ component KeyField inherits Rectangle {
                 if (event.text == " " || event.text == Key.Return) { root.wait(); return accept; }
                 return reject;
             }
-            if (event.text == Key.Escape || root.typed(event.text, event.modifiers.control, event.modifiers.alt,
-                                                       event.modifiers.shift, event.modifiers.meta)) {
+            if (event.text == Key.Escape || root.typed(Press.key, event.text, event.modifiers.control,
+                    event.modifiers.alt, event.modifiers.shift, event.modifiers.meta)) {
+                root.waiting = false;
+            }
+            root.modifier = event.text;
+            accept
+        }
+        key-released(event) => {
+            if (root.waiting && event.text == root.modifier
+                    && root.typed(Press.modifier, event.text, false, false, false, false)) {
                 root.waiting = false;
             }
             accept
@@ -194,6 +206,19 @@ component KeyField inherits Rectangle {
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.wait(); }
+        function press(button: string, event: PointerEvent) {
+            if (root.typed(Press.mouse, button, event.modifiers.control, event.modifiers.alt,
+                    event.modifiers.shift, event.modifiers.meta)) {
+                root.waiting = false;
+            }
+        }
+        pointer-event(event) => {
+            if (root.waiting && event.kind == PointerEventKind.down) {
+                if (event.button == PointerEventButton.middle) { self.press("middle", event); }
+                if (event.button == PointerEventButton.back) { self.press("back", event); }
+                if (event.button == PointerEventButton.forward) { self.press("forward", event); }
+            }
+        }
     }
 }
 
@@ -327,7 +352,7 @@ export component AppWindow inherits Window {
     callback get-cable;
     callback toggle-test;
     callback toggle-mute;
-    callback mute-key-typed(string, bool, bool, bool, bool) -> bool;
+    callback mute-key-typed(Press, string, bool, bool, bool, bool) -> bool;
     callback mute-key-cleared;
     callback volume-changed(int);
     callback denoise-toggled(bool);
@@ -494,7 +519,9 @@ export component AppWindow inherits Window {
                     Label { text: Lang.pt ? "Tecla de mudo" : "Mute key"; horizontal-stretch: 1; }
                     KeyField {
                         key: root.mute-key;
-                        typed(text, ctrl, alt, shift, meta) => { return root.mute-key-typed(text, ctrl, alt, shift, meta); }
+                        typed(kind, text, ctrl, alt, shift, meta) => {
+                            return root.mute-key-typed(kind, text, ctrl, alt, shift, meta);
+                        }
                     }
                     if root.mute-key != "": PushButton {
                         text: Lang.pt ? "Limpar" : "Clear";
@@ -505,8 +532,8 @@ export component AppWindow inherits Window {
                 Note {
                     font-size: 12px;
                     text: Lang.pt
-                        ? "Muta e ativa com qualquer janela aberta, até em jogos. Prefira uma que não escreva nada, como F9 ou Pause. Sem tecla, o atalho não existe."
-                        : "Mutes and unmutes whatever window is open, games too. Prefer one that writes nothing, such as F9 or Pause. With no key, there is no shortcut.";
+                        ? "Muta e ativa com qualquer janela aberta, até em jogos. Vale tecla, combinação, Ctrl, Shift ou Alt sozinhos, o clique do scroll ou um botão lateral do mouse. Prefira o que você não usa para mais nada. Sem tecla, o atalho não existe."
+                        : "Mutes and unmutes whatever window is open, games too. It can be a key, a combination, Ctrl, Shift or Alt alone, the middle click or a side button of the mouse. Prefer one you use for nothing else. With no key, there is no shortcut.";
                 }
             }
 
