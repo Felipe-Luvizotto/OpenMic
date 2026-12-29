@@ -94,6 +94,7 @@ pub struct Settings {
     pub gain_percent: u32,
     pub noise_suppression: bool,
     pub voice_only: bool,
+    pub studio: bool,
     /// While the phone plays this computer's sound, play it here as well.
     pub speakers_too: bool,
     /// Mutes and unmutes from anywhere. Empty for none.
@@ -109,6 +110,7 @@ impl Default for Settings {
             gain_percent: 100,
             noise_suppression: true,
             voice_only: true,
+            studio: true,
             speakers_too: false,
             mute_key: String::new(),
             active: false,

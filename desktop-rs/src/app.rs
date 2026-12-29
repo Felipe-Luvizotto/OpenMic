@@ -160,6 +160,7 @@ impl App {
         bridge.set_gain(settings.gain_percent);
         bridge.denoise.store(settings.noise_suppression, Relaxed);
         bridge.voice_only.store(settings.voice_only, Relaxed);
+        bridge.studio.store(settings.studio, Relaxed);
         Self {
             pt: system::speaks_portuguese(),
             settings,
@@ -213,6 +214,7 @@ impl App {
         window.set_volume(self.settings.gain_percent as i32);
         window.set_denoise(self.settings.noise_suppression);
         window.set_voice_only(self.settings.voice_only);
+        window.set_studio(self.settings.studio);
         window.set_can_share(audio::can_share());
         window.set_on_mac(cfg!(target_os = "macos"));
         window.set_speakers_too(self.settings.speakers_too);
@@ -223,6 +225,7 @@ impl App {
         window.on_toggle_mic(|| with(App::toggle));
         window.on_volume_changed(|percent| with(|app| app.set_volume(percent)));
         window.on_denoise_toggled(|on| with(|app| app.set_denoise(on)));
+        window.on_studio_toggled(|on| with(|app| app.set_studio(on)));
         window.on_voice_only_toggled(|on| with(|app| app.set_voice_only(on)));
         window.on_mute_key_typed(|kind, text, ctrl, alt, shift, meta| {
             // Slint calls Command "control" on a Mac, and Control "meta".
@@ -638,6 +641,15 @@ impl App {
         self.save_soon();
         if let Some(window) = &self.window {
             window.set_voice_only(on);
+        }
+    }
+
+    fn set_studio(&mut self, on: bool) {
+        self.settings.studio = on;
+        self.bridge.studio.store(on, Relaxed);
+        self.save_soon();
+        if let Some(window) = &self.window {
+            window.set_studio(on);
         }
     }
 

@@ -35,6 +35,7 @@ fn a_tone_reaches_the_microphone() {
     }
     let bridge = Arc::new(Bridge::default());
     bridge.denoise.store(false, Relaxed);
+    bridge.studio.store(false, Relaxed);
     let output = Output::start(bridge.clone(), |error| panic!("{error}")).expect("could not play");
 
     let microphone = cpal::default_host()

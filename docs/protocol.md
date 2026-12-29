@@ -165,7 +165,8 @@ Windows and macOS only let a signed driver create audio devices, so there the ap
 an installed virtual cable (VB-CABLE or BlackHole) and the cable's other end is the microphone.
 
 Received frames pass through the jitter buffer, then the decoder, then optional noise
-suppression, then a gain stage, before being written to the sink.
+suppression, then an optional treatment of the voice (tone, sibilance, loudness), then a gain
+stage, before being written to the sink.
 
 ## Backward compatibility
 

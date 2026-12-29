@@ -326,6 +326,7 @@ export component AppWindow inherits Window {
     in property <int> volume: 100;
     in property <bool> denoise: true;
     in property <bool> voice-only: true;
+    in property <bool> studio: true;
     in property <bool> testing;
     in property <bool> muted;
     in property <string> mute-key;
@@ -357,6 +358,7 @@ export component AppWindow inherits Window {
     callback volume-changed(int);
     callback denoise-toggled(bool);
     callback voice-only-toggled(bool);
+    callback studio-toggled(bool);
     callback speakers-too-toggled(bool);
     callback autostart-toggled(bool);
     callback port-edited(string) -> bool;
@@ -371,7 +373,7 @@ export component AppWindow inherits Window {
     min-width: 380px;
     min-height: 300px;
     preferred-width: 420px;
-    preferred-height: 540px;
+    preferred-height: 580px;
     changed width => { root.resized(); }
     changed height => { root.resized(); }
 
@@ -449,6 +451,11 @@ export component AppWindow inherits Window {
                     text: Lang.pt ? "Redução de ruído de fundo" : "Background noise reduction";
                     checked: root.denoise;
                     toggled(on) => { root.denoise-toggled(on); }
+                }
+                Toggle {
+                    text: Lang.pt ? "Voz de estúdio" : "Studio voice";
+                    checked: root.studio;
+                    toggled(on) => { root.studio-toggled(on); }
                 }
             }
 
@@ -548,6 +555,12 @@ export component AppWindow inherits Window {
                     text: Lang.pt
                         ? "Também tira teclado e barulhos repentinos. Desligue para música, ou se a voz cortar com o celular longe."
                         : "Also removes typing and sudden noises. Turn it off for music, or if your voice gets cut off from far away.";
+                }
+                Note {
+                    font-size: 12px;
+                    text: Lang.pt
+                        ? "“Voz de estúdio” equilibra o tom, segura o volume e controla o “s”. Desligue para música."
+                        : "“Studio voice” evens the tone, holds the loudness and tames the “s”. Turn it off for music.";
                 }
                 Toggle {
                     text: Lang.pt ? "Iniciar com o sistema" : "Start with the system";

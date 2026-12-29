@@ -8,5 +8,6 @@ pub mod jitter;
 pub mod protocol;
 pub mod server;
 pub mod store;
+pub mod studio;
 pub mod system;
 pub mod updater;

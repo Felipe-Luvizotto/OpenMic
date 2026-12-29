@@ -7,6 +7,7 @@ use crate::codec::Decoder;
 use crate::denoise::Denoiser;
 use crate::jitter::{Counters, JitterBuffer, Playout};
 use crate::protocol::{FRAME, FRAME_MS, SHARE_STARTING};
+use crate::studio::Studio;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -69,6 +70,8 @@ pub struct Bridge {
     pub denoise: AtomicBool,
     /// Remove everything but speech, not only steady noise.
     pub voice_only: AtomicBool,
+    /// Treat the voice as a studio would.
+    pub studio: AtomicBool,
     level: AtomicU32,
     /// How it is going with this computer's sound, for the phone to know.
     pub sharing: AtomicU8,
@@ -89,6 +92,7 @@ impl Default for Bridge {
             gain_percent: AtomicU32::new(100),
             denoise: AtomicBool::new(true),
             voice_only: AtomicBool::new(true),
+            studio: AtomicBool::new(true),
             sharing: AtomicU8::new(SHARE_STARTING),
             echo: Mutex::default(),
             level: AtomicU32::new(0),
@@ -219,27 +223,33 @@ pub struct Renderer {
     decoder: Decoder,
     /// And whether it was made for the voice only.
     denoiser: Option<(bool, Denoiser)>,
+    studio: Option<Studio>,
     ready: VecDeque<i16>,
     concealed: u32,
 }
 
 impl Renderer {
     pub fn new() -> Result<Self, String> {
-        Ok(Self { decoder: Decoder::new()?, denoiser: None, ready: VecDeque::new(), concealed: 0 })
+        Ok(Self { decoder: Decoder::new()?, denoiser: None, studio: None, ready: VecDeque::new(), concealed: 0 })
     }
 
     pub fn render(&mut self, bridge: &Bridge, out: &mut [i16]) {
         while self.ready.len() < out.len() {
-            let Some(pcm) = self.next_frame(bridge) else { break };
+            let Some(mut pcm) = self.next_frame(bridge) else { break };
             if bridge.denoise.load(Relaxed) {
                 let voice_only = bridge.voice_only.load(Relaxed);
                 self.denoiser.take_if(|(made_for, _)| *made_for != voice_only);
                 let (_, denoiser) = self.denoiser.get_or_insert_with(|| (voice_only, Denoiser::new(voice_only)));
-                self.ready.extend(denoiser.process(&pcm));
+                pcm = denoiser.process(&pcm);
             } else {
                 self.denoiser = None;
-                self.ready.extend(pcm);
             }
+            if bridge.studio.load(Relaxed) {
+                self.studio.get_or_insert_default().process(&mut pcm);
+            } else {
+                self.studio = None;
+            }
+            self.ready.extend(pcm);
         }
         let gain = if bridge.mute().on { 0.0 } else { bridge.gain_percent.load(Relaxed) as f32 / 100.0 };
         let mut peak = 0;
@@ -326,6 +336,7 @@ mod tests {
     fn quiet_bridge() -> Bridge {
         let bridge = Bridge::default();
         bridge.denoise.store(false, Relaxed);
+        bridge.studio.store(false, Relaxed);
         bridge
     }
 

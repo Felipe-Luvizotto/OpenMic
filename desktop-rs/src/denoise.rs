@@ -6,6 +6,7 @@
 
 use libloading::Library;
 use nnnoiseless::DenoiseState;
+use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::path::PathBuf;
 
@@ -71,14 +72,35 @@ pub struct Denoiser {
     model: Model,
     /// Samples waiting for a whole step.
     waiting: Vec<f32>,
+    /// The original, on its way to meet its clean self.
+    original: VecDeque<f32>,
+    /// Whether somebody is talking, from 0 to 1, without jumps.
+    talking: f32,
+    /// How loud the voice and the pauses have been, as power.
+    voice: f32,
+    noise: f32,
+    share: f32,
 }
+
+/// How much of the original goes back in under a voice, which hides the noise
+/// in it, as the model alone also scrapes off some of the voice: from this in
+/// a noisy place...
+const LEAST_ORIGINAL: f32 = 0.06;
+/// ...to this in a quiet one, where there is little to take out.
+const MOST_ORIGINAL: f32 = 0.5;
+/// How far the noise is below the voice in each, in dB.
+const NOISY: f32 = 15.0;
+const QUIET: f32 = 40.0;
 
 impl Denoiser {
     /// `voice_only` asks for the full model; the small one is gentler.
     pub fn new(voice_only: bool) -> Self {
         let full = if voice_only { Full::load() } else { None };
         let model = full.map_or_else(|| Model::Small(DenoiseState::new()), Model::Full);
-        Self { model, waiting: Vec::with_capacity(STEP * 4) }
+        // How late each model is.
+        let late = if matches!(model, Model::Full(_)) { STEP * 2 } else { STEP };
+        let original = VecDeque::from(vec![0.0; late]);
+        Self { model, waiting: Vec::with_capacity(STEP * 4), original, talking: 0.0, voice: 0.0, noise: 0.0, share: LEAST_ORIGINAL }
     }
 
     pub fn is_full(&self) -> bool {
@@ -91,16 +113,34 @@ impl Denoiser {
         let mut out = [0f32; STEP];
         let whole = self.waiting.len() / STEP * STEP;
         for step in self.waiting[..whole].as_chunks::<STEP>().0 {
-            match &mut self.model {
+            let voice = match &mut self.model {
                 // Safety: both sides are STEP samples long.
                 Model::Full(full) => unsafe {
-                    (full.process)(full.state, out.as_mut_ptr(), step.as_ptr());
+                    (full.process)(full.state, out.as_mut_ptr(), step.as_ptr())
                 },
-                Model::Small(state) => {
-                    state.process_frame(&mut out, step);
-                }
+                Model::Small(state) => state.process_frame(&mut out, step),
+            };
+            self.original.extend(step);
+            let before = self.talking;
+            // At once when a word starts, slowly when it ends.
+            self.talking += (voice - before) * if voice > before { 0.6 } else { 0.12 };
+            let power = step.iter().map(|s| s * s).sum::<f32>() / STEP as f32;
+            if voice > 0.8 {
+                self.voice += (power - self.voice) * 0.01; // 1 s
+            } else if self.talking < 0.1 {
+                // Typing counts: quick to notice, slow to forget.
+                self.noise += (power - self.noise) * if power > self.noise { 0.1 } else { 0.004 };
             }
-            clean.extend(out.iter().map(|&s| s as i16)); // `as` saturates
+            let before = before * self.share;
+            let below = 10.0 * ((self.voice + 1.0) / (self.noise + 1.0)).log10();
+            let quiet = ((below - NOISY) / (QUIET - NOISY)).clamp(0.0, 1.0);
+            let share = LEAST_ORIGINAL * (MOST_ORIGINAL / LEAST_ORIGINAL).powf(quiet);
+            self.share += (share - self.share) * 0.02;
+            let change = (self.talking * self.share - before) / STEP as f32;
+            for (i, (sample, original)) in out.iter().zip(self.original.drain(..STEP)).enumerate() {
+                let share = before + change * i as f32;
+                clean.push((sample + (original - sample) * share) as i16); // `as` saturates
+            }
         }
         self.waiting.drain(..whole);
         clean
